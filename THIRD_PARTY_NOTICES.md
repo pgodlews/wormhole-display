@@ -10,11 +10,11 @@ third-party components, which remain under their own copyrights and licenses.
 | llhttp (bundled with UxPlay) | vendored | MIT | `app/src/main/cpp/uxplay/lib/llhttp/` | https://github.com/nodejs/llhttp |
 | mdnsd (bundled with UxPlay) | vendored | BSD-style | `app/src/main/cpp/uxplay/lib/mdnsd/` | via UxPlay |
 | OpenSSL `libcrypto` (prebuilt static library + headers, arm64) | 3.0.16 | [Apache-2.0](app/src/main/cpp/deps/openssl/LICENSE.txt) | `app/src/main/cpp/deps/openssl/` | https://www.openssl.org/ |
-| libplist (prebuilt static library + header, arm64) | 2.6.0 | [LGPL-2.1-or-later](app/src/main/cpp/deps/plist/COPYING.LESSER) | `app/src/main/cpp/deps/plist/` | https://github.com/libimobiledevice/libplist |
+| libplist (prebuilt static library + header, arm64) | 2.9.1 | [LGPL-2.1-or-later](app/src/main/cpp/deps/plist/COPYING.LESSER) | `app/src/main/cpp/deps/plist/` | https://github.com/libimobiledevice/libplist |
 
 Per-file copyright and license headers in the vendored sources remain
 authoritative. Full license texts are linked in the table. The OpenSSL and
-libplist texts are the upstream files from the `openssl-3.0.16` and `2.6.0`
+libplist texts are the upstream files from the `openssl-3.0.16` and `2.9.1`
 release tags.
 
 The prebuilt OpenSSL and libplist libraries are built from unmodified upstream

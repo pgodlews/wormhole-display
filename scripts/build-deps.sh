@@ -15,8 +15,8 @@ host=aarch64-linux-android
 # page (openssl-<version>.tar.gz.sha256, or the digest GitHub shows for libplist), not from the download.
 openssl_version=3.0.16
 openssl_sha256=57e03c50feab5d31b152af2b764f10379aecd8ee92f16c985983ce4a99f7ef86
-libplist_version=2.6.0
-libplist_sha256=67be9ee3169366589c92dc7c22809b90f51911dd9de22520c39c9a64fb047c9c
+libplist_version=2.9.1
+libplist_sha256=6ce6f44bcf2127399c3613ecdb79691f3ec71692ce8e8938f1bee9420b8bd355
 
 # fetch <url> <sha256> <file>: download unless present, and stop unless the checksum matches
 fetch() {
@@ -49,8 +49,7 @@ mkdir -p "$out/openssl/lib/arm64-v8a" "$out/openssl/include"
 cp libcrypto.a "$out/openssl/lib/arm64-v8a/"
 cp -r include/openssl "$out/openssl/include/"
 
-# libplist: static C library (libplist-2.0) via autotools (the 2.6.0 release
-# tarball has no CMake build). C++ bindings are unused but harmless.
+# libplist: static C library (libplist-2.0) via autotools. C++ bindings are unused but harmless.
 tc="$ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin"
 cd "$plist_src"
 ./configure --host=$host CC=$host$api-clang CXX=$host$api-clang++ \

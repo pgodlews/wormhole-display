@@ -231,7 +231,7 @@ diagnostic line you add the same way and keep the marker; the capture script and
 ```
 
 Gotchas already encoded in the script: OpenSSL 3.0 wants `ANDROID_NDK_ROOT` (not
-`HOME`) and rejects `no-apps`; libplist 2.6.0's release tarball is autotools-only;
+`HOME`) and rejects `no-apps`; libplist is built with autotools;
 its `make install` fails on ranlib PATH lookup *after* installing the archive —
 the script runs `llvm-ranlib` manually. It also strips debug info from
 `libplist-2.0.a` so local build paths (`/Users/...`) never end up in the committed
