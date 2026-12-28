@@ -262,6 +262,45 @@ pin_monotonic_ns(void) {
     return (uint64_t) now.tv_sec * SECOND_IN_NSECS + (uint64_t) now.tv_nsec;
 }
 
+/* Android port: limit on guessing. /pair-pin-start gives a new code with new attempts, so the attempts
+ * per code alone do not stop a program from trying until it hits. After three codes' worth of attempts
+ * without success, pairing pauses for 30 s, and after each further code's worth for twice as long, up
+ * to 8 min. A successful pairing, or an hour without attempts, clears the count. */
+#define PIN_FREE_FAILURES (3 * PIN_MAX_ATTEMPTS)
+#define PIN_LOCK_NS (30 * (uint64_t) SECOND_IN_NSECS)
+#define PIN_LOCK_MAX_DOUBLINGS 4
+#define PIN_FORGET_NS (3600 * (uint64_t) SECOND_IN_NSECS)
+
+static bool
+pin_pairing_locked(raop_t *raop) {
+    uint64_t now = pin_monotonic_ns();
+    if (now >= raop->pin_locked_until_ns) {
+        return false;
+    }
+    logger_log(raop->logger, LOGGER_WARNING, "PIN pairing is paused for another %llu s after %u failed attempts",
+               (unsigned long long) ((raop->pin_locked_until_ns - now) / SECOND_IN_NSECS + 1), raop->pin_failures);
+    return true;
+}
+
+/* Counts an attempt when it starts, so that one that is given up half way counts as well. */
+static void
+pin_count_attempt(raop_t *raop) {
+    uint64_t now = pin_monotonic_ns();
+    if (now - raop->pin_last_attempt_ns > PIN_FORGET_NS) {
+        raop->pin_failures = 0;
+    }
+    raop->pin_last_attempt_ns = now;
+    raop->pin_failures++;
+    if (raop->pin_failures >= PIN_FREE_FAILURES && raop->pin_failures % PIN_MAX_ATTEMPTS == 0) {
+        unsigned int doublings = (raop->pin_failures - PIN_FREE_FAILURES) / PIN_MAX_ATTEMPTS;
+        if (doublings > PIN_LOCK_MAX_DOUBLINGS) {
+            doublings = PIN_LOCK_MAX_DOUBLINGS;
+        }
+        /* this attempt itself may still be completed */
+        raop->pin_locked_until_ns = now + (PIN_LOCK_NS << doublings);
+    }
+}
+
 static void
 raop_handler_pairpinstart(raop_conn_t *conn,
                           http_request_t *request, http_response_t *response,
@@ -271,6 +310,10 @@ raop_handler_pairpinstart(raop_conn_t *conn,
     /* Android port: showing a code brings the app to the front, so do it only if pairing is wanted */
     if (!raop->use_pin) {
         logger_log(raop->logger, LOGGER_INFO, "refusing /pair-pin-start: no PIN is required");
+        http_response_init(response, "RTSP/1.0", 403, "Forbidden");
+        return;
+    }
+    if (pin_pairing_locked(raop)) {
         http_response_init(response, "RTSP/1.0", 403, "Forbidden");
         return;
     }
@@ -354,6 +397,10 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
             plist_free(req_root_node);
             goto authentication_failed;
         }
+        if (pin_pairing_locked(raop)) {
+            plist_free(req_root_node);
+            goto authentication_failed;
+        }
         if (raop->pin < 10000) {
             uint64_t age_ns = pin_monotonic_ns() - raop->pin_shown_ns;
             if (raop->pin_attempts >= PIN_MAX_ATTEMPTS || age_ns > PIN_VALID_NS) {
@@ -368,6 +415,7 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
             logger_log(raop->logger, LOGGER_INFO, "pair-setup-pin: attempt %d of %d with the displayed PIN",
                        (int) raop->pin_attempts, PIN_MAX_ATTEMPTS);
         }
+        pin_count_attempt(raop);
         plist_get_string_val(req_user_node, &user);
         logger_log(raop->logger, LOGGER_INFO, "pair-setup-pin:  device_id = %s", user);
         snprintf(pin, 6, "%04u", raop->pin % 10000);
@@ -484,6 +532,8 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
         if (raop->pin < 10000) {
             raop->pin = 0;
         }
+        raop->pin_failures = 0;
+        raop->pin_locked_until_ns = 0;
         pairing_session_set_setup_status(conn->session);
         /* Android port: register the PIN-paired key now rather than only at SETUP, so a sender that
          * runs pair-verify on a new connection is still recognized. SETUP registers it again with

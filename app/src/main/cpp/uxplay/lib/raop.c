@@ -84,6 +84,11 @@ struct raop_s {
      * iOS retypes a wrong code in the same prompt without a new /pair-pin-start. */
     unsigned char pin_attempts;
     uint64_t pin_shown_ns;
+    /* Android port: attempts since the last successful PIN pairing, whatever the code or connection,
+     * and the time until which further ones are refused */
+    unsigned int pin_failures;
+    uint64_t pin_last_attempt_ns;
+    uint64_t pin_locked_until_ns;
   
      /* public key as string */
     char pk_str[2*ED25519_KEY_SIZE + 1];
@@ -675,6 +680,9 @@ raop_init(raop_callbacks_t *callbacks) {
     raop->use_pin = false;
     raop->pin_attempts = 0;
     raop->pin_shown_ns = 0;
+    raop->pin_failures = 0;
+    raop->pin_last_attempt_ns = 0;
+    raop->pin_locked_until_ns = 0;
 
     /* initialize switch for display of client's streaming data records */    
     raop->clientFPSdata = 0;

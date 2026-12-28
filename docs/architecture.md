@@ -254,7 +254,8 @@ sender that insists on pairing with a PIN (some MDM-managed devices do) needs th
   so pairings survive restarts but not a reinstall.
 - **Enforcement** (vendor patches, see `uxplay-patches.md`): `SETUP` requires a finished
   `pair-verify`, `ANNOUNCE` (legacy RAOP audio, which never pairs) is refused, and
-  `pair-setup-pin` refuses to run without a displayed code. Upstream UxPlay let a client
+  `pair-setup-pin` refuses to run without a displayed code. After 9 failed attempts
+  in a row, pairing pauses for 30 s, then longer (up to 8 min); paired senders are not affected. Upstream UxPlay let a client
   skip each of these.
 
 ## Protocol knobs
