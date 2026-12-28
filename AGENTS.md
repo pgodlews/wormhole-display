@@ -246,7 +246,7 @@ April 2030).
 `.github/workflows/release.yml` runs on the public GitHub repo (Gitea keeps using
 `.gitea/workflows/`, which takes precedence there):
 
-- **Pull requests:** unit tests, `scripts/test-native.sh` (on macOS) + debug APK, uploaded as
+- **Pull requests:** unit tests, `scripts/test-native.sh` (on Linux) + debug APK, uploaded as
   a workflow artifact. No signing secrets.
 - **Push to `main`:** signed release APK, republished as the rolling `latest` pre-release.
 - **Tag `vX.Y.Z`:** signed release APK published as a GitHub Release with

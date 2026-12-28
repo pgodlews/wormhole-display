@@ -7,7 +7,7 @@ trap 'rm -rf "$test_dir"' EXIT
 # The prebuilt libraries in the APK are the ones scripts/build-deps.sh recorded.
 (cd "$repo_dir/app/src/main/cpp/deps" && shasum -a 256 -c SHA256SUMS)
 "${CC:-clang}" -g -O1 -fsanitize="${SANITIZERS:-undefined}" -fno-omit-frame-pointer -fno-sanitize-recover=all \
-  -DPLIST_230 -DTARGET_POSIX -D_XOPEN_SOURCE=700 -D_DARWIN_C_SOURCE \
+  -DPLIST_230 -DTARGET_POSIX -D_XOPEN_SOURCE=700 -D_DARWIN_C_SOURCE -D_DEFAULT_SOURCE \
   -include signal.h -I"$ux" -I"$repo_dir/app/src/main/cpp/deps/plist/include" \
   "$repo_dir/tests/native/mirror_regression.c" "$ux/byteutils.c" "$ux/netutils.c" "$ux/logger.c" \
   -lpthread -o "$test_dir/mirror-regression"
