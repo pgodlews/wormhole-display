@@ -285,7 +285,12 @@ http_request_header_get_size(http_request_t *request, int *num_fields, size_t *m
     if (num_fields) {
         *num_fields = request->headers_size / 2;
     }
-    for (int i = 0; i < request->headers_size; i +=2) {
+    /* Android port: headers[] alternates name, value. Upstream stepped by 2, so it only ever
+     * measured the names and the value limit was never applied. */
+    for (int i = 0; i < request->headers_size; i++) {
+        if (!request->headers[i]) {
+            continue;
+        }
         size_t len = strlen(request->headers[i]);
         total += len;
         if (i % 2 == 0 && max_field_len && len > *max_field_len) {

@@ -252,6 +252,8 @@ conn_request(void *ptr, http_request_t *request, http_response_t **response) {
                    num_fields, (int) max_field_len, (int) max_value_len);
         *response = http_response_create();
         http_response_init(*response, protocol, 431, "Request Header Fields Too Large");
+        /* Android port: httpd sends the response, which must be finished first */
+        http_response_finish(*response, NULL, 0);
         return;
     }
 
