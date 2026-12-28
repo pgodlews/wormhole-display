@@ -1212,9 +1212,21 @@ raop_handler_setup(raop_conn_t *conn,
         }
         unsigned short timing_lport = raop->timing_lport;
 
-        conn->raop_ntp = NULL;
-        conn->raop_rtp = NULL;
-        conn->raop_rtp_mirror = NULL;
+        /* Android port: a repeated first SETUP replaces the sessions of the earlier one. Upstream only
+         * cleared the pointers, leaving their threads and sockets running. The audio and mirror
+         * threads use the NTP session, so it goes last. */
+        if (conn->raop_rtp) {
+            raop_rtp_destroy(conn->raop_rtp);
+            conn->raop_rtp = NULL;
+        }
+        if (conn->raop_rtp_mirror) {
+            raop_rtp_mirror_destroy(conn->raop_rtp_mirror);
+            conn->raop_rtp_mirror = NULL;
+        }
+        if (conn->raop_ntp) {
+            raop_ntp_destroy(conn->raop_ntp);
+            conn->raop_ntp = NULL;
+        }
         char remote[40] = { 0 };
         int len = utils_ipaddress_to_string(conn->remotelen, conn->remote, conn->zone_id, remote, (int) sizeof(remote));
         if (!len || len > (int) sizeof(remote)) {
