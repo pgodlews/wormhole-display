@@ -387,8 +387,8 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
         /* this is the second part of pair-setup-pin request */
         char *client_pk = NULL;
         char *client_proof = NULL;
-        unsigned char proof[64] = { '\0' };
-        memset(proof, 0, sizeof(proof));
+        /* Android port: the SRP proof is one SHA-1 hash (20 bytes), and that is what senders send */
+        unsigned char proof[SRP_PROOF_SIZE] = { 0 };
         uint64_t client_pk_len = 0;
         uint64_t client_proof_len = 0;
         plist_get_data_val(req_pk_node, &client_pk, &client_pk_len); 
@@ -424,7 +424,7 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
             free (str);
         }
         plist_t res_root_node = plist_new_dict();
-        plist_t res_proof_node = plist_new_data((const char *) proof, 20);
+        plist_t res_proof_node = plist_new_data((const char *) proof, sizeof(proof));
         plist_dict_set_item(res_root_node, "proof", res_proof_node);	
         plist_to_bin(res_root_node, response_data, (uint32_t*) response_datalen);
         plist_free(res_root_node);
