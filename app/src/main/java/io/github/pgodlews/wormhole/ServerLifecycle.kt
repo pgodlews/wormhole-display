@@ -7,15 +7,26 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class ServerLifecycle(private val executor: Executor) {
     class Lease(val start: () -> Unit, val stop: () -> Unit, val failed: (Exception) -> Unit) {
         val cancelled = AtomicBoolean(false)
+        internal val starting = AtomicBoolean(false)
         internal val restarting = AtomicBoolean(false)
+
+        /** A start or restart is queued or running, so another start would only repeat it. */
+        val startPending: Boolean get() = starting.get() || restarting.get()
     }
 
     private var owner: Lease? = null // executor confined
 
-    fun start(lease: Lease) = executor.execute {
-        if (!lease.cancelled.get()) {
-            stopOwner()
-            startOwner(lease)
+    fun start(lease: Lease) {
+        lease.starting.set(true)
+        executor.execute {
+            try {
+                if (!lease.cancelled.get()) {
+                    stopOwner()
+                    startOwner(lease)
+                }
+            } finally {
+                lease.starting.set(false)
+            }
         }
     }
 

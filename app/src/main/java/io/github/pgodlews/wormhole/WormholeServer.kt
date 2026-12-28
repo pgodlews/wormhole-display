@@ -325,8 +325,13 @@ object WormholeServer {
     fun isServerRunning(): Boolean = callbacksEnabled.get()
 
     fun startServer() {
+        // The service calls this twice on a cold start (onCreate, onStartCommand).
+        if (callbacksEnabled.get() || lease?.startPending == true) return
+        queueStart()
+    }
+
+    private fun queueStart() {
         check(::appContext.isInitialized) { "WormholeServer must be initialized with context" }
-        if (callbacksEnabled.get()) return
 
         val keyFile = File(appContext.filesDir, "server-key.pem").absolutePath
 
@@ -412,7 +417,8 @@ object WormholeServer {
             _statusText.value = "Restarting receiver…"
             serverLifecycle.restart(currentLease)
         } else {
-            startServer()
+            // Not startServer(): a start that is already running may have read the old settings.
+            queueStart()
         }
     }
 

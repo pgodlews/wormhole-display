@@ -49,6 +49,18 @@ class ServerLifecycleTest {
         assertEquals(listOf("start A", "stop A", "start A"), events)
     }
 
+    @Test fun `start is pending until it has run, also when it fails or is cancelled`() {
+        val a = lease("A"); val b = lease("B")
+        val broken = ServerLifecycle.Lease({ throw IllegalStateException() }, {}, {})
+        assertFalse(a.startPending)
+        controller.start(a); assertTrue(a.startPending)
+        runAll(); assertFalse(a.startPending)
+        controller.restart(a); assertTrue(a.startPending)
+        runAll(); assertFalse(a.startPending)
+        controller.start(broken); runAll(); assertFalse(broken.startPending)
+        controller.start(b); controller.stop(b); runAll(); assertFalse(b.startPending)
+    }
+
     @Test fun `failed startup releases listener lock and resources before reporting failure`() {
         val a = ServerLifecycle.Lease({ throw IllegalStateException() },
             { events.add("cleanup") }, { events.add("failed") })
