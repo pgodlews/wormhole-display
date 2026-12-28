@@ -11,16 +11,32 @@ out="$repo_dir/app/src/main/cpp/deps"
 api=29
 host=aarch64-linux-android
 
+# Release tarballs are checked against these. To upgrade, take the new value from the project's release
+# page (openssl-<version>.tar.gz.sha256, or the digest GitHub shows for libplist), not from the download.
+openssl_version=3.0.16
+openssl_sha256=57e03c50feab5d31b152af2b764f10379aecd8ee92f16c985983ce4a99f7ef86
+libplist_version=2.6.0
+libplist_sha256=67be9ee3169366589c92dc7c22809b90f51911dd9de22520c39c9a64fb047c9c
+
+# fetch <url> <sha256> <file>: download unless present, and stop unless the checksum matches
+fetch() {
+  [ -f "$3" ] || curl -fsSL -o "$3" "$1"
+  echo "$2  $3" | shasum -a 256 -c - || { echo "checksum mismatch: delete $3 and try again" >&2; exit 1; }
+}
+
+[ -d "$ndk" ] || { echo "NDK not found at $ndk" >&2; exit 1; }
 mkdir -p "$tools"
-[ -f "$tools/openssl.tar.gz" ] || curl -sL -o "$tools/openssl.tar.gz" \
-  https://github.com/openssl/openssl/releases/download/openssl-3.0.16/openssl-3.0.16.tar.gz
-[ -f "$tools/libplist.tar.gz" ] || curl -sL -o "$tools/libplist.tar.gz" \
-  https://github.com/libimobiledevice/libplist/releases/download/2.6.0/libplist-2.6.0.tar.bz2
-rm -rf "$tools/openssl-3.0.16" "$tools/libplist-2.6.0" "$tools/libplist-install"
-tar xf "$tools/openssl.tar.gz" -C "$tools"
-tar xf "$tools/libplist.tar.gz" -C "$tools"
-openssl_src="$tools/openssl-3.0.16"
-plist_src="$tools/libplist-2.6.0"
+openssl_tar="$tools/openssl-$openssl_version.tar.gz"
+libplist_tar="$tools/libplist-$libplist_version.tar.bz2"
+fetch "https://github.com/openssl/openssl/releases/download/openssl-$openssl_version/openssl-$openssl_version.tar.gz" \
+  "$openssl_sha256" "$openssl_tar"
+fetch "https://github.com/libimobiledevice/libplist/releases/download/$libplist_version/libplist-$libplist_version.tar.bz2" \
+  "$libplist_sha256" "$libplist_tar"
+openssl_src="$tools/openssl-$openssl_version"
+plist_src="$tools/libplist-$libplist_version"
+rm -rf "$openssl_src" "$plist_src" "$tools/libplist-install"
+tar xf "$openssl_tar" -C "$tools"
+tar xf "$libplist_tar" -C "$tools"
 
 # OpenSSL: static libcrypto only (3.0 wants ANDROID_NDK_ROOT)
 export ANDROID_NDK_HOME="$ndk"
@@ -49,4 +65,6 @@ make install || true   # ranlib lookup can fail post-install; archive is already
 mkdir -p "$out/plist/lib/arm64-v8a" "$out/plist/include/plist"
 cp "$tools/libplist-install/lib/libplist-2.0.a" "$out/plist/lib/arm64-v8a/"
 cp "$plist_src/include/plist/plist.h" "$out/plist/include/plist/"
+# test-native.sh checks the committed archives against this list
+(cd "$out" && shasum -a 256 openssl/lib/arm64-v8a/libcrypto.a plist/lib/arm64-v8a/libplist-2.0.a > SHA256SUMS)
 echo "deps installed to $out"
