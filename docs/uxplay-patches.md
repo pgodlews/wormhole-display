@@ -27,6 +27,7 @@ marked "Android JNI addition").
 | `http_request.c` / `raop.c` | Header limits: `http_request_header_get_size` measures values as well as names (upstream stepped over the values, so `MAX_HDR_VALUE_LEN` was never applied), and the 431 reply is finished before it is returned (upstream hit `assert(response->complete)`). |
 | `mdnsd/dnssd_mdnsd.c` | Build a unique mDNS hostname from `hwaddr` instead of `gethostname()`, which returns "localhost" on Android and caused LAN collisions and misrouted connections across multiple receivers. |
 | `pairing.c` | `srp_validate_proof` refuses a client key with `A % N == 0`: `srp_verifier_new` returns NULL for it, which upstream dereferences (remote crash in PIN mode). |
+| `crypto.c` / `pairing.c` / `raop_handlers.h` | `pair-verify` with a client X25519 key that has no shared secret (e.g. all zeros) gets 470: `x25519_derive_secret` returns an error (upstream calls `exit()`, so one request from any host on the LAN ended the app), and a failed handshake is no longer answered with uninitialized bytes. |
 
 These are deliberate correctness changes. No upstream-version claim is made;
 reconcile each with upstream during the next controlled vendor update. The UxPlay

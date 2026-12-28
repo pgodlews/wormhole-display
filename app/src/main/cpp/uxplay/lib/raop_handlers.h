@@ -585,15 +585,14 @@ raop_handler_pairverify(raop_conn_t *conn,
                 return;
             }
         }
-        /* We can fall through these errors, the result will just be garbage... */
-        if (pairing_session_handshake(conn->session, data + 4, data + 4 + X25519_KEY_SIZE)) {
-            logger_log(raop->logger, LOGGER_ERR, "Error initializing pair-verify handshake");
-        }
-        if (pairing_session_get_public_key(conn->session, public_key)) {
-            logger_log(raop->logger, LOGGER_ERR, "Error getting ECDH public key");
-        }
-        if (pairing_session_get_signature(conn->session, signature)) {
-            logger_log(raop->logger, LOGGER_ERR, "Error getting ED25519 signature");
+        /* Android port: upstream carried on after these errors and answered with uninitialized bytes */
+        if (pairing_session_handshake(conn->session, data + 4, data + 4 + X25519_KEY_SIZE) ||
+            pairing_session_get_public_key(conn->session, public_key) ||
+            pairing_session_get_signature(conn->session, signature)) {
+            logger_log(raop->logger, LOGGER_ERR, "Error in pair-verify handshake");
+            http_response_init(response, "RTSP/1.0", 470, "Client Authentication Failure");
+            http_response_set_disconnect(response, 1);
+            return;
         }
         *response_data = calloc(1, sizeof(public_key) + sizeof(signature));
         if (*response_data) {

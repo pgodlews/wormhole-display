@@ -242,8 +242,13 @@ void x25519_key_destroy(x25519_key_t *key) {
     }
 }
 
-void x25519_derive_secret(unsigned char secret[X25519_KEY_SIZE], const x25519_key_t *ours, const x25519_key_t *theirs) {
+/* Android port: returns 0, or -1 if no shared secret can be derived. OpenSSL refuses a peer key that
+ * gives an all-zero secret; the peer key is the sender's, so that must not end the process as
+ * handle_error() does (upstream). */
+int x25519_derive_secret(unsigned char secret[X25519_KEY_SIZE], const x25519_key_t *ours, const x25519_key_t *theirs) {
     EVP_PKEY_CTX *pctx;
+    size_t secret_len = X25519_KEY_SIZE;
+    int ret = 0;
 
     assert(ours);
     assert(theirs);
@@ -252,16 +257,16 @@ void x25519_derive_secret(unsigned char secret[X25519_KEY_SIZE], const x25519_ke
     if (!pctx) {
         handle_error(__func__);
     }
-    if (!EVP_PKEY_derive_init(pctx)) {
+    if (EVP_PKEY_derive_init(pctx) <= 0) {
         handle_error(__func__);
     }
-    if (!EVP_PKEY_derive_set_peer(pctx, theirs->pkey)) {
-        handle_error(__func__);
-    }
-    if (!EVP_PKEY_derive(pctx, secret, &(size_t) {X25519_KEY_SIZE})) {
-        handle_error(__func__);
+    if (EVP_PKEY_derive_set_peer(pctx, theirs->pkey) <= 0 ||
+        EVP_PKEY_derive(pctx, secret, &secret_len) <= 0) {
+        ERR_clear_error();
+        ret = -1;
     }
     EVP_PKEY_CTX_free(pctx);
+    return ret;
 }
 
 // GCM AES 128
@@ -479,7 +484,8 @@ int ed25519_verify(const unsigned char *signature, size_t signature_len,
 
     int ret = EVP_DigestVerify(mctx, signature, signature_len, data, data_len);
     if (ret < 0) {
-        handle_error(__func__);
+        ERR_clear_error();
+        ret = 0;   /* Android port: sender-supplied key and signature; not verified, not fatal */
     }
 
     EVP_MD_CTX_free(mctx);
