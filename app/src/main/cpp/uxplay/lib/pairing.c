@@ -594,8 +594,12 @@ srp_validate_proof(pairing_session_t *session, pairing_t *pairing, const unsigne
                                                     b, len_b,
                                                     &B, &len_B, NULL, NULL, 1);
 
-    srp_verifier_verify_session(verifier, proof, &M2);
-    authenticated = srp_verifier_is_authenticated(verifier);
+    /* Android port: no verifier is returned for a client key that fails the SRP-6a check
+     * (A % N == 0); upstream dereferences the NULL */
+    if (verifier) {
+        srp_verifier_verify_session(verifier, proof, &M2);
+        authenticated = srp_verifier_is_authenticated(verifier);
+    }
     if (authenticated == 0) {
         /* HTTP 470 should be sent to client if not verified.*/
         srp_verifier_delete(verifier);

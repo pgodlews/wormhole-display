@@ -26,6 +26,7 @@ marked "Android JNI addition").
 | `pairing.c` | `pair-setup-pin` step order: `srp_validate_proof` and `srp_confirm_pair_setup` return an error when the SRP state from step 1 is missing (upstream dereferenced NULL), and step 3 is accepted only after step 2 validated the client proof on the same session (`srp_proof_ok`). |
 | `http_request.c` / `raop.c` | Header limits: `http_request_header_get_size` measures values as well as names (upstream stepped over the values, so `MAX_HDR_VALUE_LEN` was never applied), and the 431 reply is finished before it is returned (upstream hit `assert(response->complete)`). |
 | `mdnsd/dnssd_mdnsd.c` | Build a unique mDNS hostname from `hwaddr` instead of `gethostname()`, which returns "localhost" on Android and caused LAN collisions and misrouted connections across multiple receivers. |
+| `pairing.c` | `srp_validate_proof` refuses a client key with `A % N == 0`: `srp_verifier_new` returns NULL for it, which upstream dereferences (remote crash in PIN mode). |
 
 These are deliberate correctness changes. No upstream-version claim is made;
 reconcile each with upstream during the next controlled vendor update. The UxPlay
