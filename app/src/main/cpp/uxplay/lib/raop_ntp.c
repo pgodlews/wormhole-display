@@ -515,8 +515,14 @@ raop_ntp_thread(void *arg)
         } else {
             // Read response
             uint64_t kernel_recv_time_microsecs;   // kernel recv timestamp in microsecs
+            struct sockaddr_storage saddr = {0};
+            int saddrlen = sizeof(saddr);
             response_len = kernel_timestamp_session_recv(raop_ntp->ntp_session, (char *) response, sizeof(response),
-                                                         &kernel_recv_time_microsecs, NULL, NULL);
+                                                         &kernel_recv_time_microsecs, (void *) &saddr, &saddrlen);
+            /* Android port: only a complete reply from the sender may set the clock offset */
+            if (response_len >= 0 && (response_len < 32 || !netutils_same_host(&saddr, &raop_ntp->remote_saddr))) {
+                response_len = -1;
+            }
             if (response_len < 0) {
                 char time[30];
                 ntp_timestamp_to_time(send_time, time, sizeof(time));

@@ -110,6 +110,17 @@ netutils_get_address(void *sockaddr, int *length, unsigned int *zone_id, unsigne
     return NULL;
 }
 
+/* Android port */
+int
+netutils_same_host(void *sockaddr_a, void *sockaddr_b)
+{
+    int len_a = 0, len_b = 0;
+    unsigned int zone_a = 0, zone_b = 0;
+    unsigned char *a = netutils_get_address(sockaddr_a, &len_a, &zone_a, NULL);
+    unsigned char *b = netutils_get_address(sockaddr_b, &len_b, &zone_b, NULL);
+    return a && b && len_a == len_b && !memcmp(a, b, len_a);
+}
+
 int
 netutils_init_socket(unsigned short *port, int use_ipv6, int use_udp)
 {

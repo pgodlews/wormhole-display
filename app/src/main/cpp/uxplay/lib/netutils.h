@@ -19,6 +19,8 @@ int netutils_init();
 void netutils_cleanup();
 int netutils_init_socket(unsigned short *port, int use_ipv6, int use_udp);
 unsigned char *netutils_get_address(void *sockaddr, int *length, unsigned int *zone_id, unsigned short *port);
+/* Android port: true if both socket addresses are the same host (ports are ignored) */
+int netutils_same_host(void *sockaddr_a, void *sockaddr_b);
 int netutils_parse_address(int family, const char *src, void *dst, int dstlen);
 
 /* for p2p support (macOS only ) */

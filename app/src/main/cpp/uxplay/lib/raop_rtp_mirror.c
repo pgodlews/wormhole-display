@@ -250,6 +250,14 @@ raop_rtp_mirror_thread(void *arg)
                            "raop_rtp_mirror error in accept %d %s", sock_err, SOCKET_ERROR_STRING(sock_err));
                 break;
             }
+            /* Android port: only the host that did the SETUP may deliver the stream. Any other would
+             * take the single connection this thread accepts. */
+            if (!netutils_same_host(&saddr, &raop_rtp_mirror->remote_saddr)) {
+                logger_log(raop_rtp_mirror->logger, LOGGER_WARNING, "raop_rtp_mirror: refused a connection from another host");
+                CLOSESOCKET(stream_fd);
+                stream_fd = -1;
+                continue;
+            }
 
             // We're calling recv for a certain amount of data, so we need a timeout
             struct timeval tv;

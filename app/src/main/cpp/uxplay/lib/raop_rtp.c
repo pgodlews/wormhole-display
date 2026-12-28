@@ -477,23 +477,17 @@ raop_rtp_thread_udp(void *arg)
 
         if (FD_ISSET(raop_rtp->csock, &rfds)) {
             uint64_t kernel_recv_time_microsecs = 0;
-            if (got_remote_control_saddr== false) {
-                saddrlen = sizeof(saddr);
-                packetlen = kernel_timestamp_session_recv(raop_rtp->rtp_session_csock, (char *) packet, sizeof(packet),
-                                                          &kernel_recv_time_microsecs, (void *) &saddr, (int *) &saddrlen);
-                if ((int) packetlen > 0) {
-                    memcpy(&raop_rtp->control_saddr, &saddr, saddrlen);
-                    raop_rtp->control_saddr_len = saddrlen;
-                    got_remote_control_saddr = true;
-                }
-            } else {
-                packetlen = kernel_timestamp_session_recv(raop_rtp->rtp_session_csock, (char *) packet, sizeof(packet),
-                                                          &kernel_recv_time_microsecs, NULL, NULL);
-            }
+            saddrlen = sizeof(saddr);
+            packetlen = kernel_timestamp_session_recv(raop_rtp->rtp_session_csock, (char *) packet, sizeof(packet),
+                                                      &kernel_recv_time_microsecs, (void *) &saddr, (int *) &saddrlen);
             /* Android port (from upstream 4c86094): packetlen is unsigned, so an error (-1) would pass
-             * for a huge packet */
-            if ((int) packetlen < 2) {
+             * for a huge packet. Packets from any host but the sender are dropped as well. */
+            if ((int) packetlen < 2 || !netutils_same_host(&saddr, &raop_rtp->remote_saddr)) {
                 packetlen = 0;
+            } else if (got_remote_control_saddr == false) {
+                memcpy(&raop_rtp->control_saddr, &saddr, saddrlen);
+                raop_rtp->control_saddr_len = saddrlen;
+                got_remote_control_saddr = true;
             }
             int type_c = packetlen ? packet[1] & ~0x80 : 0;
             logger_log(raop_rtp->logger, LOGGER_DEBUG, "\nraop_rtp type_c 0x%02x, packetlen = %d", type_c, packetlen);
@@ -605,8 +599,8 @@ raop_rtp_thread_udp(void *arg)
             saddrlen = sizeof(saddr);
             uint64_t kernel_recv_time_microsecs = 0;
             packetlen = kernel_timestamp_session_recv(raop_rtp->rtp_session_dsock, (char *) packet, sizeof(packet),
-                                                      &kernel_recv_time_microsecs, NULL, NULL);
-            if ((int) packetlen < 0) {   /* Android port: as above */
+                                                      &kernel_recv_time_microsecs, (void *) &saddr, (int *) &saddrlen);
+            if ((int) packetlen < 0 || !netutils_same_host(&saddr, &raop_rtp->remote_saddr)) {   /* Android port: as above */
                 packetlen = 0;
             }
             if (packetlen < 12)  {
