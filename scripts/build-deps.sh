@@ -13,8 +13,8 @@ host=aarch64-linux-android
 
 # Release tarballs are checked against these. To upgrade, take the new value from the project's release
 # page (openssl-<version>.tar.gz.sha256, or the digest GitHub shows for libplist), not from the download.
-openssl_version=3.0.16
-openssl_sha256=57e03c50feab5d31b152af2b764f10379aecd8ee92f16c985983ce4a99f7ef86
+openssl_version=3.5.10
+openssl_sha256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 libplist_version=2.9.1
 libplist_sha256=6ce6f44bcf2127399c3613ecdb79691f3ec71692ce8e8938f1bee9420b8bd355
 
@@ -38,7 +38,7 @@ rm -rf "$openssl_src" "$plist_src" "$tools/libplist-install"
 tar xf "$openssl_tar" -C "$tools"
 tar xf "$libplist_tar" -C "$tools"
 
-# OpenSSL: static libcrypto only (3.0 wants ANDROID_NDK_ROOT)
+# OpenSSL: static libcrypto only (3.x wants ANDROID_NDK_ROOT)
 export ANDROID_NDK_HOME="$ndk"
 export ANDROID_NDK_ROOT="$ndk"
 export PATH="$ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin:$PATH"

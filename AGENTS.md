@@ -230,13 +230,16 @@ diagnostic line you add the same way and keep the marker; the capture script and
 ./scripts/build-deps.sh
 ```
 
-Gotchas already encoded in the script: OpenSSL 3.0 wants `ANDROID_NDK_ROOT` (not
+Gotchas already encoded in the script: OpenSSL 3.x wants `ANDROID_NDK_ROOT` (not
 `HOME`) and rejects `no-apps`; libplist is built with autotools;
 its `make install` fails on ranlib PATH lookup *after* installing the archive —
 the script runs `llvm-ranlib` manually. It also strips debug info from
 `libplist-2.0.a` so local build paths (`/Users/...`) never end up in the committed
 archive; check with `strings -a <archive> | grep /Users/` before committing
-rebuilt deps. Update `THIRD_PARTY_NOTICES.md` if versions change.
+rebuilt deps. Update `THIRD_PARTY_NOTICES.md` if versions change. The script checks the downloads against
+the SHA-256 values at its top and records those of the built archives in `deps/SHA256SUMS`,
+which `scripts/test-native.sh` verifies. OpenSSL stays on an LTS branch (3.5: supported until
+April 2030).
 
 ## Releases (GitHub Actions)
 
