@@ -788,6 +788,7 @@ raop_rtp_set_coverart(raop_rtp_t *raop_rtp, const char *data, int datalen)
 
     /* Set coverart in thread instead */
     MUTEX_LOCK(raop_rtp->run_mutex);
+    free(raop_rtp->coverart);   /* Android port: one that the audio thread has not picked up yet */
     raop_rtp->coverart = coverart;
     raop_rtp->coverart_len = datalen;
     MUTEX_UNLOCK(raop_rtp->run_mutex);
