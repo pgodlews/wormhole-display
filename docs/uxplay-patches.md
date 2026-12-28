@@ -44,6 +44,7 @@ marked "Android JNI addition").
 | `http_request.c` / `httpd.c` | Request size limits, applied while the request arrives: 16 MiB of body (announced or chunked) -> 413, 32 kB of request line and headers -> 431, then the connection is closed. Upstream collected both without a limit, so any host could use up the app's memory. |
 | `raop_rtp.c` | `raop_rtp_set_coverart` frees a previous cover art that was not picked up; before audio starts nothing picks it up, and each one leaked. |
 | `httpd.c` | The HTTP thread survives a failed `accept` that is not the listening socket's fault (client gone, no file descriptors left) and an interrupted `select`; upstream ended the thread, so the receiver stayed dead until restarted. No `assert` on a client whose IPv6 zone differs from the local one. `run_mutex` is initialized and destroyed (from upstream 5812f84). |
+| `raop_handlers.h` | `/pair-pin-start` is refused with 403 unless a PIN is required. Any host on the LAN could otherwise put a code on the screen, and the app in front, at any time. Senders that always pair with a PIN (some MDM-managed devices) need *Require PIN* on. |
 
 These are deliberate correctness changes. No upstream-version claim is made;
 reconcile each with upstream during the next controlled vendor update. The UxPlay

@@ -268,6 +268,12 @@ raop_handler_pairpinstart(raop_conn_t *conn,
                           char **response_data, int *response_datalen) {
     raop_t *raop = conn->raop;
     logger_log(raop->logger, LOGGER_INFO, "client sent PAIR-PIN-START request");
+    /* Android port: showing a code brings the app to the front, so do it only if pairing is wanted */
+    if (!raop->use_pin) {
+        logger_log(raop->logger, LOGGER_INFO, "refusing /pair-pin-start: no PIN is required");
+        http_response_init(response, "RTSP/1.0", 403, "Forbidden");
+        return;
+    }
     int pin_4 = 0;
     if (raop->pin > 9999) {
         pin_4 = raop->pin % 10000;

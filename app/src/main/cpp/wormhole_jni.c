@@ -378,7 +378,7 @@ static void cb_audio_running(void *cls, bool running) {
     (*env)->DeleteLocalRef(env, listener);
     if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionDescribe(env); (*env)->ExceptionClear(env); }
 }
-/* PIN pairing (only reachable with requirePin, or from MDM senders that always pin-pair).
+/* PIN pairing (only reachable with requirePin).
  * register_client fires at SETUP after pair-setup-pin succeeded; device id and name are sender text. */
 static void cb_register_client(void *cls, const char *id, const char *pk, const char *name) {
     if (!pk) return;

@@ -239,6 +239,8 @@ Off by default: any device on the LAN can connect. The dashboard's *Require PIN*
 switch restarts the receiver with `nativeStart(…, requirePin = true)`, which uses
 UxPlay's `-pin` mode: `pw=true` (RAOP `sf=0x8c`) in the TXT records and
 `raop_set_plist(raop, "pin", 0)`, so the core draws a new random code for every pairing attempt.
+With the switch off the core refuses `/pair-pin-start`, so no host can bring up the dialog. A
+sender that insists on pairing with a PIN (some MDM-managed devices do) needs the switch on.
 
 - **First connection:** the sender sends `POST /pair-pin-start`. The core calls
   `display_pin`, `WormholeServer` publishes `pairingPin` (brings the app forward like an
