@@ -432,8 +432,13 @@ conn_request(void *ptr, http_request_t *request, http_response_t **response) {
         free(header_str);
     }
     
-    if (client_session_id) {
-        assert(!strcmp(client_session_id, conn->client_session_id));
+    /* Android port: a sender controls this header, so a mismatch (or a session id on a
+     * connection that never registered one) must not reach assert()/strcmp(NULL). */
+    if (client_session_id && conn->client_session_id &&
+        strcmp(client_session_id, conn->client_session_id)) {
+        logger_log(raop->logger, LOGGER_WARNING, "rejecting request with a changed X-Apple-Session-ID");
+        http_response_init(*response, protocol, 400, "Bad Request");
+        goto finish;
     }
 
     logger_log(raop->logger, LOGGER_DEBUG, "Handling request %s with URL %s", method, url);
@@ -479,7 +484,10 @@ conn_request(void *ptr, http_request_t *request, http_response_t **response) {
         } else {
             http_response_init(*response, protocol, 501, "Not Implemented");
         }
-    } else if (!hls_request && !strcmp(protocol, "HTTP/1.1")) {
+    } else if (!hls_request && raop->hls_support && !strcmp(protocol, "HTTP/1.1")) {
+        /* Android port: the AirPlay video (HLS) handlers are reachable only with HLS support on.
+         * Upstream's check above only drops requests without CSeq, so a request with both CSeq
+         * and HTTP/1.1 reached them with HLS off. */
         if (!strcmp(method, "POST")) {
             if (!strcmp(url, "/reverse")) {
                 handler = &http_handler_reverse;
