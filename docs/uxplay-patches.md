@@ -39,6 +39,7 @@ marked "Android JNI addition").
 | `raop_rtp.c` | `raop_rtp_stop` frees the two socket sessions, which own the sockets (from upstream b29411f; each audio session leaked both), and also joins an audio thread that ended by itself. |
 | `raop_rtp.c` | A failed receive on the audio control or data socket is ignored (from upstream 4c86094, extended to the data socket); its -1 became a packet length of 4 GB. |
 | `raop_rtp_mirror.c` / `raop_rtp.c` / `raop_ntp.c` / `netutils.c` | The mirror data port, the audio data and control ports and the timing port accept only the host that did the `SETUP` (`netutils_same_host`), and a timing reply must be complete. They took connections, packets and clock replies from any host. |
+| `http_request.c` | The protocol of a request comes from llhttp's `on_protocol` / `on_version` callbacks (after upstream 69ed4af). `on_url` copied the 8 bytes after the URL, past the received data when the request line arrives in pieces. |
 
 These are deliberate correctness changes. No upstream-version claim is made;
 reconcile each with upstream during the next controlled vendor update. The UxPlay

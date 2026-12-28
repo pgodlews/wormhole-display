@@ -30,7 +30,7 @@ struct http_request_s {
     bool is_reverse;  // if true, this is a reverse-response from client
     const char *method;
     char *url;
-    char protocol[9];
+    char protocol[9];    // e.g. "RTSP/1.0"
 
     char **headers;
     int headers_size;
@@ -54,9 +54,39 @@ on_url(llhttp_t *parser, const char *at, size_t length)
     request->url[urllen] = '\0';
     strncat(request->url, at, length);
 
-    strncpy(request->protocol, at + length + 1, 8);
-
     return 0;
+}
+
+/* Android port (after upstream 69ed4af): collect "RTSP" and "1.0" from the parser. Upstream copied the
+ * 8 bytes after the URL instead, which may not have been received yet. */
+static int
+append_protocol(http_request_t *request, const char *at, size_t length)
+{
+    size_t len = strlen(request->protocol);
+    if (length > sizeof(request->protocol) - 1 - len) {
+        return -1;
+    }
+    memcpy(request->protocol + len, at, length);
+    request->protocol[len + length] = '\0';
+    return 0;
+}
+
+static int
+on_protocol(llhttp_t *parser, const char *at, size_t length)
+{
+    return append_protocol(parser->data, at, length);
+}
+
+static int
+on_protocol_complete(llhttp_t *parser)
+{
+    return append_protocol(parser->data, "/", 1);
+}
+
+static int
+on_version(llhttp_t *parser, const char *at, size_t length)
+{
+    return append_protocol(parser->data, at, length);
 }
 
 static int
@@ -152,6 +182,9 @@ http_request_init(void)
 
     llhttp_settings_init(&request->parser_settings);
     request->parser_settings.on_url = &on_url;
+    request->parser_settings.on_protocol = &on_protocol;
+    request->parser_settings.on_protocol_complete = &on_protocol_complete;
+    request->parser_settings.on_version = &on_version;
     request->parser_settings.on_header_field = &on_header_field;
     request->parser_settings.on_header_value = &on_header_value;
     request->parser_settings.on_body = &on_body;
@@ -254,7 +287,8 @@ http_request_get_protocol(http_request_t *request)
     if (request->is_reverse) {
         return NULL;
     }
-    return request->protocol;
+    /* Android port: a request line without a protocol (HTTP/0.9) has none */
+    return request->protocol[0] ? request->protocol : NULL;
 }
 
 const char *
