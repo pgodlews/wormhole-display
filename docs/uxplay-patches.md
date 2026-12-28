@@ -31,6 +31,7 @@ marked "Android JNI addition").
 | `srp.c` / `pairing.c` / `pairing.h` / `crypto.c` / `raop_handlers.h` | PIN pairing memory leaks a sender could repeat without limit (from upstream 60e6430, extended to the error paths): `srp_new_user` frees its salt and verifier and the caller frees the server key; `srp.c` no longer leaks `b` and the `N`/`g` constants; `pk_to_base64` frees its buffer. |
 | `pairing.c` | `srp_new_user` accepts a salt or verifier with leading zero bytes (from upstream 28ed70a and 9c7af37); it failed the attempt, about 1 PIN pairing in 128. |
 | `pairing.c` | `pairing_session_handshake` frees the keys of an earlier handshake first (from upstream d9e4269); each repeated `pair-verify` step 1 leaked three keys. A failed handshake leaves the session without one. |
+| `fairplay_playfair.c` | `fp-setup` refuses a mode outside 0-3 in both messages (the bounds from upstream 6ab8bf6, without its FairPlay v2 support): it indexed the reply table, so any host could read about 36 kB of the library's memory after it, and playfair's key tables. |
 
 These are deliberate correctness changes. No upstream-version claim is made;
 reconcile each with upstream during the next controlled vendor update. The UxPlay
