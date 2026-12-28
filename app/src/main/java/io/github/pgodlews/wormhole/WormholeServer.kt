@@ -114,6 +114,8 @@ object WormholeServer {
         private set
     var hevcEnabled: Boolean = false
         private set
+    @Volatile var preferSoftwareAvc: Boolean = false
+        private set
     private val hevcFailedThisProcess = AtomicBoolean(false)
     /** Senders must pair with an on-screen PIN (once per sender); off = anyone on the LAN can connect. */
     var pinRequired: Boolean = false
@@ -186,6 +188,7 @@ object WormholeServer {
         audioEnabled = prefs.getBoolean("audio_enabled", true)
         debugOverlayEnabled = prefs.getBoolean("debug_overlay_enabled", false)
         hevcEnabled = prefs.getBoolean("hevc_enabled", false)
+        preferSoftwareAvc = prefs.getBoolean("prefer_software_avc", false)
         pinRequired = prefs.getBoolean("pin_required", false)
         runInBackground = prefs.getBoolean("run_in_background", true)
         startOnBoot = prefs.getBoolean("start_on_boot", true)
@@ -231,6 +234,11 @@ object WormholeServer {
     private fun setNativeDiagnostics(enabled: Boolean) {
         runCatching { NativeBridge.nativeSetDiagnostics(enabled) }
             .onFailure { Log.w(TAG, "could not switch native diagnostics", it) }
+    }
+
+    fun setPreferSoftwareAvc(enabled: Boolean) {
+        preferSoftwareAvc = enabled
+        prefs.edit().putBoolean("prefer_software_avc", enabled).apply()
     }
 
     fun setHevcEnabled(enabled: Boolean) {
@@ -596,7 +604,7 @@ object WormholeServer {
                 sessionResolution = ""
                 sessionCodec = ""
                 dismissOrientationNotice()
-                renderer.beginSession()
+                renderer.beginSession(preferSoftwareAvc)
                 audioRenderer.beginSession()
                 // Off this thread: it delivers the stream, and enumerating decoders can take a while.
                 if (debugOverlayEnabled) Thread({ logSessionDiagnostics() }, "Wormhole diagnostics").start()

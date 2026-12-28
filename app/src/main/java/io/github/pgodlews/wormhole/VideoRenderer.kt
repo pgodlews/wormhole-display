@@ -31,6 +31,7 @@ class VideoRenderer(
     private var active = false
     private var closed = false
     private var sessionHevc = false
+    @Volatile private var preferSoftwareAvc = false
     private var session = 0L
     private var diagnostics = VideoDiagnostics(session)
     private val streamConfig = StreamConfigInspector()
@@ -67,11 +68,12 @@ class VideoRenderer(
         }
     }
 
-    fun beginSession() = synchronized(stateLock) {
+    fun beginSession(preferSoftwareAvc: Boolean = false) = synchronized(stateLock) {
         if (!closed) {
             session++
             active = true
             sessionHevc = false
+            this.preferSoftwareAvc = preferSoftwareAvc
             input.reset()
             input.resetStatistics()
             diagnostics = VideoDiagnostics(session)
@@ -214,12 +216,24 @@ class VideoRenderer(
         return try {
             val frameCodec = input.peek()?.codec ?: return null
             val support = if (frameCodec == VideoCodec.HEVC) checkNotNull(hevcDecoder) { "HEVC was not enabled" } else null
-            candidate = if (support != null) MediaCodec.createByCodecName(support.name)
-                        else MediaCodec.createDecoderByType(frameCodec.mime)
             val format = MediaFormat.createVideoFormat(frameCodec.mime, support?.width ?: 1920, support?.height ?: 1080)
-            candidate.configure(format, target, null, 0)
-            candidate.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT)
-            candidate.start()
+            fun start(name: String?): MediaCodec {
+                val codec = if (name != null) MediaCodec.createByCodecName(name)
+                            else MediaCodec.createDecoderByType(frameCodec.mime)
+                try {
+                    codec.configure(format, target, null, 0)
+                    codec.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT)
+                    codec.start()
+                    return codec
+                } catch (e: Exception) {
+                    // Free the Surface before another decoder tries to attach to it.
+                    runCatching { codec.release() }
+                    throw e
+                }
+            }
+            candidate = if (support != null) start(support.name) else startAvcDecoder(
+                preferSoftwareAvc, VideoDecoderSupport::findSoftwareAvc, ::start
+            ) { reason -> Log.w(TAG, "Software H.264 unavailable ($reason); using automatic selection") }
             createFailures = 0
             nextCreateAttempt = 0L
             val hardware = if (Build.VERSION.SDK_INT >= 29) runCatching { candidate.codecInfo.isHardwareAccelerated.toString() }.getOrDefault("unknown") else "unknown(api28)"

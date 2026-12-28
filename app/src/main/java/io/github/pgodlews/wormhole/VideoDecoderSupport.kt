@@ -5,10 +5,16 @@ import android.media.MediaFormat
 import android.os.Build
 import android.util.Log
 
-/** Only advertise optional HEVC when a hardware decoder covers the requested display mode. */
 internal object VideoDecoderSupport {
     data class Hevc(val name: String, val width: Int, val height: Int)
 
+    fun findSoftwareAvc(): String? =
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { info ->
+            !info.isEncoder && info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, true) } &&
+                isSoftwareAvc(info.name, if (Build.VERSION.SDK_INT >= 29) info.isSoftwareOnly else null)
+        }?.name
+
+    /** Only advertise optional HEVC when a hardware decoder covers the requested display mode. */
     fun findHevc(width: Int, height: Int, fps: Int): Hevc? = runCatching {
         MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { info ->
             !info.isEncoder && info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, true) } &&

@@ -2,7 +2,7 @@
 
 The receiver logs what the sender's video stream says about itself (size, bit depth, colour range, primaries,
 transfer function) and how the Portal's decoder interprets it. Together with a screenshot taken while a problem is
-on screen, that is enough to tell whether a wrong-looking picture comes from the sender, the decoder or the display.
+on screen, this helps narrow down where a picture problem occurs.
 
 Every line added for this purpose carries the marker `[diag]`.
 
@@ -103,10 +103,22 @@ video diagnostics report were already logged and are in `wormhole.txt` too.
 | Stream summary at the bad moment | Screenshot | Conclusion |
 |---|---|---|
 | `=> HDR`, `=> WIDE-GAMUT` or `=> 10-BIT` | wrong | The sender is sending HDR or wide-gamut video and it is shown without tone mapping. Fixable in the receiver. |
-| `=> SDR`, same as for good pictures | wrong | The picture is already wrong inside the stream; the sender produced it. |
+| `=> SDR`, same as for good pictures | wrong | A screenshot includes decoded video. For H.264, compare decoders as described below. |
 | `=> SDR` | right, but the panel is wrong | Decoder output or display composition. Compare `decoder-output` and the layer's dataspace in the SurfaceFlinger dump between a good and a bad snap. |
 | `range=full` but `decoder-output` says `color-range=2(limited)` (or the reverse) | either | Range mismatch between the stream and the decoder. |
 | `changed` with a new `size=` and a new `sender-size` when the phone stops showing the video | – | The sender switched this screen from mirroring the phone to showing the video alone. |
+
+## Comparing H.264 decoders
+
+If you see blocky or duplicated areas, capture a session with the default settings. Disconnect, turn on
+**Prefer software H.264 decoding (Experimental)** under Controls & Playback, then reconnect and repeat the
+same actions at the same resolution. If the sender selects H.265, turn off **H.265 video** for both runs.
+Check `negotiated video codec` and `decoder started:` in each log to confirm that both runs used H.264 and
+the decoder names actually changed.
+
+The preference is off by default and remembered across restarts. If a software decoder is unavailable or
+cannot start, Wormhole logs a warning and uses Android's automatic selection. Software decoding can reduce
+frame rate, especially at high resolutions. Turn the preference off and reconnect to restore the default.
 
 ## Install fails
 
