@@ -589,9 +589,16 @@ raop_ntp_thread(void *arg)
         // Sleep for 3 seconds
         struct timespec wait_time;
         MUTEX_LOCK(raop_ntp->wait_mutex);
-        clock_gettime(CLOCK_REALTIME, &wait_time);
-        wait_time.tv_sec += 3;
-        pthread_cond_timedwait(&raop_ntp->wait_cond, &raop_ntp->wait_mutex, &wait_time);
+        /* Android port: raop_ntp_stop() may have signalled while this thread was still waiting for a
+         * reply. Look before sleeping (it clears running first, then signals under wait_mutex). */
+        MUTEX_LOCK(raop_ntp->run_mutex);
+        bool running = raop_ntp->running;
+        MUTEX_UNLOCK(raop_ntp->run_mutex);
+        if (running) {
+            clock_gettime(CLOCK_REALTIME, &wait_time);
+            wait_time.tv_sec += 3;
+            pthread_cond_timedwait(&raop_ntp->wait_cond, &raop_ntp->wait_mutex, &wait_time);
+        }
         MUTEX_UNLOCK(raop_ntp->wait_mutex);
     }
 

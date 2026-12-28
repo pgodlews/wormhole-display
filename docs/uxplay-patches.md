@@ -34,6 +34,7 @@ marked "Android JNI addition").
 | `fairplay_playfair.c` | `fp-setup` refuses a mode outside 0-3 in both messages (the bounds from upstream 6ab8bf6, without its FairPlay v2 support): it indexed the reply table, so any host could read about 36 kB of the library's memory after it, and playfair's key tables. |
 | `mirror_buffer.c` | A video frame shorter than the keystream left over from the previous one uses only its own length of it (upstream b1be2bd has this idea but returns after the first byte). It wrote up to 10 bytes past the frame's buffer and lost decryption for the rest of the session. |
 | `raop_handlers.h` | A repeated `SETUP` of the mirror stream stops the running mirror thread before the new key is set (from upstream 2b91898); it freed the cipher that thread was using, and the old stream kept running. |
+| `raop_ntp.c` | The timing thread checks `running` before its 3 s sleep: a stop signal sent while it waited for a reply was lost, and `raop_ntp_stop` (on the HTTP thread) then blocked every other connection for 3 s. |
 
 These are deliberate correctness changes. No upstream-version claim is made;
 reconcile each with upstream during the next controlled vendor update. The UxPlay
