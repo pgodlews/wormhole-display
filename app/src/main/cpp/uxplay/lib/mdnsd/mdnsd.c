@@ -110,24 +110,31 @@ static int mdns_put_bytes(mdns_packet_t *packet, const void *bytes, size_t lengt
     return 0;
 }
 
+/* Android port: names are kept in DNS presentation form, where "\\." is a dot inside a label and "\\\\" a
+ * backslash. Upstream split at every dot, which broke a service name such as "Portal 2.0". */
 static int mdns_put_name(mdns_packet_t *packet, const char *name)
 {
-    const char *label = name;
+    const char *p = name;
 
-    while (label && *label) {
-        const char *dot = strchr(label, '.');
-        size_t length = dot ? (size_t) (dot - label) : strlen(label);
+    while (*p) {
+        unsigned char label[63];
+        size_t length = 0;
 
-        if (length > 63 || mdns_put_u8(packet, (unsigned int) length)) {
+        while (*p && *p != '.') {
+            if (*p == '\\' && p[1]) {
+                p++;
+            }
+            if (length == sizeof(label)) {
+                return -1;
+            }
+            label[length++] = (unsigned char) *p++;
+        }
+        if (mdns_put_u8(packet, (unsigned int) length) || mdns_put_bytes(packet, label, length)) {
             return -1;
         }
-        if (mdns_put_bytes(packet, label, length)) {
-            return -1;
+        if (*p == '.') {
+            p++;
         }
-        if (!dot) {
-            break;
-        }
-        label = dot + 1;
     }
 
     return mdns_put_u8(packet, 0);
@@ -317,12 +324,20 @@ static int mdns_read_name(const unsigned char *packet, size_t packet_len,
             }
             name[out++] = '.';
         }
-        if (out + length >= name_len) {
-            return -1;
+        for (unsigned int i = 0; i < length; i++) {
+            unsigned char c = packet[pos++];
+            /* Android port: escape as mdns_put_name() expects, so that names compare equal */
+            if (c == '.' || c == '\\') {
+                if (out + 1 >= name_len) {
+                    return -1;
+                }
+                name[out++] = '\\';
+            }
+            if (out + 1 >= name_len) {
+                return -1;
+            }
+            name[out++] = (char) c;
         }
-        memcpy(name + out, packet + pos, length);
-        out += length;
-        pos += length;
     }
 
     return -1;

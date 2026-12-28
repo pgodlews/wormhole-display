@@ -78,21 +78,43 @@ static void dnssd_make_host_name(char *dst, size_t dst_len, const char *hwaddr)
     snprintf(dst, dst_len, "%s.local", host);
 }
 
+/* Android port: write a service name as one label in the form mdns_put_name() reads */
+static int dnssd_escape_label(char *dst, size_t dst_len, const char *src)
+{
+    size_t out = 0;
+
+    for (; *src; src++) {
+        if (out + 3 > dst_len) {
+            return -1;
+        }
+        if (*src == '.' || *src == '\\') {
+            dst[out++] = '\\';
+        }
+        dst[out++] = *src;
+    }
+    dst[out] = '\0';
+    return 0;
+}
+
 static int dnssd_prepare_names(dnssd_private_t *dnssd, dnssd_t *dnssd_public)
 {
     char hwaddr[2 * MAX_HWADDR_LEN + 1];
+    char name[2 * 63 + 2];
 
+    if (dnssd_escape_label(name, sizeof(name), dnssd_public->name)) {
+        return -1;
+    }
     if (utils_hwaddr_raop(hwaddr, sizeof(hwaddr), dnssd_public->hw_addr, dnssd_public->hw_addr_len) < 0) {
         return -1;
     }
 
     if (snprintf(dnssd->raop_name, sizeof(dnssd->raop_name), "%s@%s._raop._tcp.local",
-                 hwaddr, dnssd_public->name) >= (int) sizeof(dnssd->raop_name)) {
+                 hwaddr, name) >= (int) sizeof(dnssd->raop_name)) {
         return -1;
     }
 
     if (snprintf(dnssd->airplay_name, sizeof(dnssd->airplay_name), "%s._airplay._tcp.local",
-                 dnssd_public->name) >= (int) sizeof(dnssd->airplay_name)) {
+                 name) >= (int) sizeof(dnssd->airplay_name)) {
         return -1;
     }
 

@@ -1399,7 +1399,7 @@ private fun DashboardScreen(
                     Spacer(modifier = Modifier.height(if (isTvOrCompact) 10.dp else 16.dp))
                     OutlinedTextField(
                         value = tempName,
-                        onValueChange = { if (it.length <= 60) tempName = it },
+                        onValueChange = { tempName = WormholeIdentity.limitServiceName(it) },
                         label = { Text("Display Name") },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(

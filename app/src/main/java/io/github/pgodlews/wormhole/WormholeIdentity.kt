@@ -123,19 +123,41 @@ class WormholeIdentity(context: Context) {
             )
         }
 
+        /** The name shares a 63-byte DNS label with the "AABBCCDDEEFF@" prefix of the _raop service. */
+        const val MAX_SERVICE_NAME_BYTES = 50
+
+        /** The longest start of [name] that fits in [MAX_SERVICE_NAME_BYTES] of UTF-8, in whole characters. */
+        fun limitServiceName(name: String): String {
+            var bytes = 0
+            var end = 0
+            while (end < name.length) {
+                val codePoint = name.codePointAt(end)
+                bytes += when {
+                    codePoint < 0x80 -> 1
+                    codePoint < 0x800 -> 2
+                    codePoint < 0x10000 -> 3
+                    else -> 4
+                }
+                if (bytes > MAX_SERVICE_NAME_BYTES) break
+                end += Character.charCount(codePoint)
+            }
+            return name.substring(0, end)
+        }
+
         fun sanitizeServiceName(raw: String?): String {
             val trimmed = raw?.trim().orEmpty()
             val def = DEFAULT_SERVICE_NAME
             return if (trimmed.isBlank() || trimmed == def) {
                 def
             } else {
-                trimmed.take(60)
+                limitServiceName(trimmed).trimEnd()
             }
         }
     }
 
     var serviceName: String
-        get() = prefs.getString("service_name", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_SERVICE_NAME
+        // Sanitized here too: earlier versions stored names that are too long to be advertised.
+        get() = sanitizeServiceName(prefs.getString("service_name", null))
         set(value) {
             val sanitized = sanitizeServiceName(value)
             if (sanitized != DEFAULT_SERVICE_NAME) {
