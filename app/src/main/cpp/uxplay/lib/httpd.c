@@ -21,6 +21,7 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <errno.h>
+#include <time.h>
 
 #include "httpd.h"
 #include "netutils.h"
@@ -44,6 +45,12 @@ struct http_connection_s {
     connection_type_t type;
     http_request_t *request;
     int pending_remove;
+    /* Android port: the first 8 bytes of a request, which may arrive in pieces (upstream d7a088d) */
+    char staging[8];
+    int staging_len;
+    /* Android port: monotonic time at which the connection is dropped unless its current request is
+     * complete by then; 0 = no limit */
+    uint64_t deadline_ns;
 };
 typedef struct http_connection_s http_connection_t;
 
@@ -151,6 +158,42 @@ httpd_get_connection_by_type (httpd_t *httpd, connection_type_t type, int instan
     return NULL;
 }
 
+/* Android port: one thread serves every connection, so no client may hold it, or a connection slot,
+ * for long. A client gets REQUEST_TIMEOUT to finish a request it has started, and, once connected, to
+ * send a first valid one; a connection that is idle between requests is left alone. SEND_TIMEOUT
+ * applies only to a client that has stopped reading its replies. */
+#define REQUEST_TIMEOUT_NS (30ULL * 1000000000ULL)
+#define SEND_TIMEOUT_NS (2ULL * 1000000000ULL)
+
+static uint64_t
+httpd_monotonic_ns(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t) now.tv_sec * 1000000000ULL + (uint64_t) now.tv_nsec;
+}
+
+/* returns 0 if everything was sent */
+static int
+httpd_send_all(int fd, const char *data, int datalen)
+{
+    uint64_t give_up_ns = httpd_monotonic_ns() + SEND_TIMEOUT_NS;
+    int written = 0;
+    while (written < datalen) {
+        int ret = send(fd, data + written, datalen - written, 0);
+        if (ret == -1 && SOCKET_GET_ERROR() != SOCKET_ERRORNAME(EINTR)) {
+            return -1;   /* includes SO_SNDTIMEO running out */
+        }
+        if (ret > 0) {
+            written += ret;
+        }
+        if (written < datalen && httpd_monotonic_ns() > give_up_ns) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
 #define MAX_CONNECTIONS 12  /* value used in AppleTV 3*/
 httpd_t *
 httpd_init(logger_t *logger, httpd_callbacks_t *callbacks, int nohold)
@@ -243,6 +286,8 @@ httpd_remove_connection(httpd_t *httpd, http_connection_t *connection, int sock_
         httpd->open_connections--;
     }
     connection->type = CONNECTION_TYPE_UNKNOWN;
+    connection->staging_len = 0;
+    connection->deadline_ns = 0;
 }
 
 static int
@@ -274,6 +319,15 @@ httpd_add_connection(httpd_t *httpd, int fd, unsigned char *local, int local_len
     httpd->connections[i].user_data = user_data;
     httpd->connections[i].pending_remove = 0;
     httpd->connections[i].type = CONNECTION_TYPE_UNKNOWN;   //should not be necessary ...
+    httpd->connections[i].staging_len = 0;
+    httpd->connections[i].deadline_ns = httpd_monotonic_ns() + REQUEST_TIMEOUT_NS;
+
+    /* Android port: bound every blocking call on this socket */
+    struct timeval tv = { .tv_sec = SEND_TIMEOUT_NS / 1000000000ULL, .tv_usec = 0 };
+    if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, (const char *) &tv, sizeof(tv)) < 0 ||
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char *) &tv, sizeof(tv)) < 0) {
+        logger_log(httpd->logger, LOGGER_WARNING, "httpd: could not set socket timeouts");
+    }
     return 0;
 }
 
@@ -400,12 +454,19 @@ httpd_thread(void *arg)
                 }
             }
         }
+        uint64_t now_ns = httpd_monotonic_ns();
         for (int i = 0; i < httpd->max_connections; i++) {
             int socket_fd;
             if (!httpd->connections[i].connected) {
                 continue;
             }
             if (httpd->connections[i].pending_remove) {
+                httpd_remove_connection(httpd, &httpd->connections[i], 0);
+                continue;
+            }
+            if (httpd->connections[i].deadline_ns && now_ns > httpd->connections[i].deadline_ns) {
+                logger_log(httpd->logger, LOGGER_INFO, "httpd: no complete request on socket %d in time, closing it",
+                           httpd->connections[i].socket_fd);
                 httpd_remove_connection(httpd, &httpd->connections[i], 0);
                 continue;
             }
@@ -449,7 +510,6 @@ httpd_thread(void *arg)
         }
         for (int i = 0; i < httpd->max_connections; i++) {
             int recv_datalen = 0;
-            int new_request = 0;
             http_connection_t *connection = &httpd->connections[i];
 
             if (!connection->connected) {
@@ -463,14 +523,15 @@ httpd_thread(void *arg)
             if (!connection->request) {
                 connection->request = http_request_init();
                 assert(connection->request);
-                new_request = 1;
+                connection->staging_len = 0;
+                if (!connection->deadline_ns) {
+                    connection->deadline_ns = httpd_monotonic_ns() + REQUEST_TIMEOUT_NS;
+                }
                 if (connection->type == CONNECTION_TYPE_PTTH) {
                     http_request_is_reverse(connection->request);
                 }
                 logger_log(httpd->logger, LOGGER_DEBUG, "new request, connection %d, socket %d type %s",
                            i, connection->socket_fd, typename [connection->type]);
-            } else {
-                new_request = 0;
             }
 
             logger_log(httpd->logger, LOGGER_DEBUG, "httpd receiving on socket %d, connection %d",
@@ -495,37 +556,37 @@ httpd_thread(void *arg)
             }
             /* reverse-http responses from the client must not be sent to the llhttp parser:
              * such messages start with "HTTP/1.1" (or sometimes with "EVENT/1.0")  */
-            if (new_request) {
-                int readstart = 0;
-                new_request = 0;
-                while (readstart < 8) {
-                    int ret = recv(connection->socket_fd, buffer + readstart, sizeof(buffer) - readstart, 0);
-                    if (ret == 0) {
-                        logger_log(httpd->logger, LOGGER_DEBUG, "client closed connection on socket %d",
-                                   connection->socket_fd);
-                        httpd_remove_connection(httpd, connection, 0);
-                        break;
-                    } else if (ret == -1) {
-                        if (errno == SOCKET_ERRORNAME(EAGAIN) || errno == SOCKET_ERRORNAME(EWOULDBLOCK) || errno == SOCKET_ERRORNAME(EINTR)) {
-                            continue;
-                        } else {
-                            httpd_remove_connection(httpd, connection, SOCKET_GET_ERROR());
-                            break;
-                        }
-                    } else {
-                        readstart += ret;
-                        recv_datalen = readstart;
+            if (connection->staging_len < (int) sizeof(connection->staging)) {
+                /* Android port (from upstream d7a088d): one read per select. Upstream used to loop here
+                 * until 8 bytes had arrived, so a client that sent fewer stopped the whole server. */
+                int ret = recv(connection->socket_fd, connection->staging + connection->staging_len,
+                               sizeof(connection->staging) - connection->staging_len, 0);
+                if (ret == 0) {
+                    logger_log(httpd->logger, LOGGER_DEBUG, "client closed connection on socket %d",
+                               connection->socket_fd);
+                    httpd_remove_connection(httpd, connection, 0);
+                    continue;
+                } else if (ret == -1) {
+                    int sock_err = SOCKET_GET_ERROR();
+                    if (sock_err != SOCKET_ERRORNAME(EAGAIN) && sock_err != SOCKET_ERRORNAME(EWOULDBLOCK) &&
+                        sock_err != SOCKET_ERRORNAME(EINTR)) {
+                        httpd_remove_connection(httpd, connection, sock_err);
                     }
-                }
-                if (connection->socket_fd == -1) {
-                    /* connection was removed */
                     continue;
                 }
+                connection->staging_len += ret;
+                if (connection->staging_len < (int) sizeof(connection->staging)) {
+                    continue;
+                }
+                recv_datalen = connection->staging_len;
+                memcpy(buffer, connection->staging, recv_datalen);
                 if (!memcmp(buffer, http, 8) || !memcmp(buffer, event, 8)) {
-                    http_request_set_reverse(connection->request);  
+                    http_request_set_reverse(connection->request);
+                    connection->deadline_ns = 0;
                 }
             } else {
-                int ret = recv(connection->socket_fd, buffer, sizeof(buffer), 0);
+                /* one byte is kept for the terminator that the debug log of reverse responses adds */
+                int ret = recv(connection->socket_fd, buffer, sizeof(buffer) - 1, 0);
                 if (ret == 0) {
                     httpd_remove_connection(httpd, connection, 0);
                     continue;
@@ -583,27 +644,22 @@ httpd_thread(void *arg)
                 httpd->callbacks.conn_request(connection->user_data, connection->request, &response);
                 http_request_destroy(connection->request);
                 connection->request = NULL;
+                if (connection->type != CONNECTION_TYPE_UNKNOWN) {
+                    connection->deadline_ns = 0;
+                }
 
                 if (response) {
                     const char *data;
                     int datalen;
-                    int written;
-                    int ret;
 
                     /* Get response data and datalen */
                     data = http_response_get_data(response, &datalen);
 
-                    written = 0;
-                    while (written < datalen) {
-                        ret = send(connection->socket_fd, data+written, datalen-written, 0);
-                        if (ret == -1) {
-                            logger_log(httpd->logger, LOGGER_ERR, "httpd error in sending data");
-                            break;
-                        }
-                        written += ret;
-                    }
-
-                    if (http_response_get_disconnect(response)) {
+                    if (httpd_send_all(connection->socket_fd, data, datalen)) {
+                        /* Android port: upstream kept the connection, so each reply could block again */
+                        logger_log(httpd->logger, LOGGER_ERR, "httpd error in sending data");
+                        httpd_remove_connection(httpd, connection, 0);
+                    } else if (http_response_get_disconnect(response)) {
                         logger_log(httpd->logger, LOGGER_INFO, "Disconnecting on software request");
                         httpd_remove_connection(httpd, connection, 0);
                     }
