@@ -233,6 +233,7 @@ httpd_init(logger_t *logger, httpd_callbacks_t *callbacks, int nohold)
     /* Initial status joined */
     httpd->running = 0;
     httpd->joined = 1;
+    MUTEX_CREATE(httpd->run_mutex);   /* Android port (from upstream 5812f84) */
 
     return httpd;
 }
@@ -242,6 +243,7 @@ httpd_destroy(httpd_t *httpd)
 {
     if (httpd) {
         httpd_stop(httpd);
+        MUTEX_DESTROY(httpd->run_mutex);
         free(httpd->connections);
         free(httpd);
     }
@@ -351,7 +353,14 @@ httpd_accept_connection(httpd_t *httpd, int server_fd, int is_ipv6)
         int sock_err = SOCKET_GET_ERROR();
         logger_log(httpd->logger, LOGGER_ERR, "httpd: error in accept: %d %s",
                    sock_err, SOCKET_ERROR_STRING(sock_err));
-        return -1;
+        /* Android port: only a broken listening socket ends the server. A client that has gone away or
+         * a shortage of file descriptors passes; upstream stopped the HTTP thread for good. */
+        if (sock_err == SOCKET_ERRORNAME(EBADF) || sock_err == SOCKET_ERRORNAME(EINVAL) ||
+            sock_err == SOCKET_ERRORNAME(ENOTSOCK)) {
+            return -1;
+        }
+        usleep(50000);   /* the condition may last, and select() reports it again at once */
+        return 0;
     }
 
     local_saddrlen = sizeof(local_saddr);
@@ -372,9 +381,9 @@ httpd_accept_connection(httpd_t *httpd, int server_fd, int is_ipv6)
         logger_log(httpd->logger, LOGGER_INFO, "ipv6 zone_id mismatch: local_zone_id = %u, remote_zone_id = %u",
 		   local_zone_id, remote_zone_id);
     }      
-    assert (local_zone_id == remote_zone_id);
-
-    ret = httpd_add_connection(httpd, fd, local, local_len, remote, remote_len, local_zone_id);
+    /* Android port: upstream asserts that they are equal, but the client chooses its source address (a
+     * global one has no zone). The remote zone is the one used to reach the client. */
+    ret = httpd_add_connection(httpd, fd, local, local_len, remote, remote_len, remote_zone_id);
     if (ret == -1) {
         shutdown(fd, SHUT_RDWR);
         CLOSESOCKET(fd);
@@ -483,6 +492,9 @@ httpd_thread(void *arg)
             continue;
         } else if (nfds_set == -1) {
             int sock_err = SOCKET_GET_ERROR();
+            if (sock_err == SOCKET_ERRORNAME(EINTR)) {
+                continue;   /* Android port */
+            }
             logger_log(httpd->logger, LOGGER_ERR,
                        "httpd error in select: %d %s", sock_err, SOCKET_ERROR_STRING(sock_err));
             break;

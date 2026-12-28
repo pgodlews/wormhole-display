@@ -43,6 +43,7 @@ marked "Android JNI addition").
 | `httpd.c` | One client can no longer stall the server thread, and with it `httpd_stop`: the first 8 bytes of a request are collected one read per `select` (from upstream d7a088d; it looped until they arrived), a client that stops reading its replies is dropped after 2 s, and a connection with an unfinished request, or none at all since it connected, is closed after 30 s. Connections idle between requests have no limit. |
 | `http_request.c` / `httpd.c` | Request size limits, applied while the request arrives: 16 MiB of body (announced or chunked) -> 413, 32 kB of request line and headers -> 431, then the connection is closed. Upstream collected both without a limit, so any host could use up the app's memory. |
 | `raop_rtp.c` | `raop_rtp_set_coverart` frees a previous cover art that was not picked up; before audio starts nothing picks it up, and each one leaked. |
+| `httpd.c` | The HTTP thread survives a failed `accept` that is not the listening socket's fault (client gone, no file descriptors left) and an interrupted `select`; upstream ended the thread, so the receiver stayed dead until restarted. No `assert` on a client whose IPv6 zone differs from the local one. `run_mutex` is initialized and destroyed (from upstream 5812f84). |
 
 These are deliberate correctness changes. No upstream-version claim is made;
 reconcile each with upstream during the next controlled vendor update. The UxPlay
