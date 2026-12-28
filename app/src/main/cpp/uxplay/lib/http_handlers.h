@@ -115,9 +115,9 @@ http_handler_scrub(raop_conn_t *conn, http_request_t *request, http_response_t *
     float scrub_position = 0.0f;
     if (data) {
         data++;
-        const char *position = strstr(data, "=") + 1;
+        const char *position = strstr(data, "=");
         char *end = NULL;
-        double value = strtod(position, &end);
+        double value = position ? strtod(++position, &end) : 0.0;   /* Android port: "=" may be absent */
         if (end && end != position) {
             scrub_position = (float) value;
             logger_log(raop->logger, LOGGER_DEBUG, "http_handler_scrub: got position = %.6f",
@@ -138,9 +138,9 @@ http_handler_rate(raop_conn_t *conn, http_request_t *request, http_response_t *r
     float rate_value = 0.0f;
     if (data) {
         data++;
-        const char *rate = strstr(data, "=") + 1;
+        const char *rate = strstr(data, "=");
         char *end = NULL;
-        float value = strtof(rate, &end);
+        float value = rate ? strtof(++rate, &end) : 0.0f;   /* Android port: "=" may be absent */
         if (end && end != rate) {
             rate_value =  value;
             logger_log(raop->logger, LOGGER_DEBUG, "http_handler_rate: got rate = %.6f", rate_value);
@@ -230,8 +230,10 @@ http_handler_fpsetup2(raop_conn_t *conn, http_request_t *request, http_response_
     http_response_add_header(response, "Content-Type", "application/x-apple-binary-plist");
     int req_datalen = 0;
     const unsigned char *req_data = (unsigned char *) http_request_get_data(request, &req_datalen);
-    logger_log(raop->logger, LOGGER_ERR, "only FairPlay version 0x03 is implemented, version is 0x%2.2x",
-               req_data[4]);
+    if (req_data && req_datalen > 4) {   /* Android port: the body may be absent or short */
+        logger_log(raop->logger, LOGGER_ERR, "only FairPlay version 0x03 is implemented, version is 0x%2.2x",
+                   req_data[4]);
+    }
     http_response_init(response, "HTTP/1.1", 421, "Misdirected Request");
 }
 
