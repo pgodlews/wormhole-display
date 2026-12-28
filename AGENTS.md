@@ -246,10 +246,14 @@ April 2030).
 `.github/workflows/release.yml` runs on the public GitHub repo (Gitea keeps using
 `.gitea/workflows/`, which takes precedence there):
 
-- **Pull requests:** unit tests + debug APK, uploaded as a workflow artifact.
+- **Pull requests:** unit tests, `scripts/test-native.sh` (on macOS) + debug APK, uploaded as
+  a workflow artifact. No signing secrets.
 - **Push to `main`:** signed release APK, republished as the rolling `latest` pre-release.
 - **Tag `vX.Y.Z`:** signed release APK published as a GitHub Release with
   `wormhole-display.apk` and its `.sha256`.
+
+Only the signing step sees the keystore secrets and only the `publish` job can write to the
+repository. Actions are pinned to commit SHAs with the version in a comment; update both.
 
 Versions come from `scripts/version.sh` (newest reachable `vX.Y.Z` tag): a tagged
 commit builds as `X.Y.Z` with versionCode `X*1000000 + Y*10000 + Z*100`; a `main`
