@@ -38,14 +38,44 @@ struct http_request_s {
 
     char *data;
     int datalen;
+    int data_size;       // Android port: allocated size of data
 
     int complete;
+
+    /* Android port: request size limits, see append_limited() */
+    size_t header_bytes;
+    int reject_status;
 };
+
+/* Android port: a request is collected in memory before anything looks at it, so its size is limited
+ * while it arrives. Cover art is the largest thing a sender posts. The stricter limits on single
+ * headers are applied in raop.c, once the request is complete. */
+#define MAX_REQUEST_BODY (16 * 1024 * 1024)
+#define MAX_REQUEST_HEADER (32 * 1024)
+
+/* a callback that returns this ends parsing with an error */
+static int
+reject(http_request_t *request, int status)
+{
+    request->reject_status = status;
+    return -1;
+}
+
+/* counts length more bytes of the request line and headers; 0 if they are within the limit */
+static int
+count_header_bytes(http_request_t *request, size_t length)
+{
+    request->header_bytes += length;
+    return request->header_bytes > MAX_REQUEST_HEADER ? reject(request, 431) : 0;
+}
 
 static int
 on_url(llhttp_t *parser, const char *at, size_t length)
 {
     http_request_t *request = parser->data;
+    if (count_header_bytes(request, length)) {
+        return -1;
+    }
     int urllen = request->url ? strlen(request->url) : 0;
 
     request->url = realloc(request->url, urllen+length+1);
@@ -93,6 +123,9 @@ static int
 on_header_field(llhttp_t *parser, const char *at, size_t length)
 {
     http_request_t *request = parser->data;
+    if (count_header_bytes(request, length + 1)) {
+        return -1;
+    }
 
     /* Check if our index is a value */
     if (request->headers_index%2 == 1) {
@@ -128,6 +161,9 @@ static int
 on_header_value(llhttp_t *parser, const char *at, size_t length)
 {
     http_request_t *request = parser->data;
+    if (count_header_bytes(request, length)) {
+        return -1;
+    }
 
     /* Check if our index is a field */
     if (request->headers_index%2 == 0) {
@@ -150,12 +186,37 @@ on_header_value(llhttp_t *parser, const char *at, size_t length)
 }
 
 static int
+on_headers_complete(llhttp_t *parser)
+{
+    if (parser->content_length > MAX_REQUEST_BODY) {
+        return reject(parser->data, 413);
+    }
+    return 0;
+}
+
+static int
 on_body(llhttp_t *parser, const char *at, size_t length)
 {
     http_request_t *request = parser->data;
 
-    request->data = realloc(request->data, request->datalen + length);
-    assert(request->data);
+    /* also covers a chunked body, which announces no length */
+    if (length > (size_t) (MAX_REQUEST_BODY - request->datalen)) {
+        return reject(request, 413);
+    }
+    int needed = request->datalen + (int) length;
+    if (needed > request->data_size) {
+        /* a body arrives in pieces of 1 kB: double the buffer rather than copy it for each */
+        int size = request->data_size ? request->data_size : 1024;
+        while (size < needed) {
+            size *= 2;
+        }
+        char *data = realloc(request->data, size);
+        if (!data) {
+            return reject(request, 413);
+        }
+        request->data = data;
+        request->data_size = size;
+    }
 
     memcpy(request->data+request->datalen, at, length);
     request->datalen += length;
@@ -187,6 +248,7 @@ http_request_init(void)
     request->parser_settings.on_version = &on_version;
     request->parser_settings.on_header_field = &on_header_field;
     request->parser_settings.on_header_value = &on_header_value;
+    request->parser_settings.on_headers_complete = &on_headers_complete;
     request->parser_settings.on_body = &on_body;
     request->parser_settings.on_message_complete = &on_message_complete;
 
@@ -238,6 +300,14 @@ http_request_has_error(http_request_t *request)
         return 0;
     }
     return (llhttp_get_errno(&request->parser) != HPE_OK);
+}
+
+/* Android port: the HTTP status for a request over a size limit, 0 for other errors */
+int
+http_request_get_reject_status(http_request_t *request)
+{
+    assert(request);
+    return request->reject_status;
 }
 
 const char *

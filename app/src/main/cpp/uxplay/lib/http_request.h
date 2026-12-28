@@ -25,6 +25,7 @@ int http_request_add_data(http_request_t *request, const char *data, int datalen
 int http_request_is_complete(http_request_t *request);
 int http_request_has_error(http_request_t *request);
 
+int http_request_get_reject_status(http_request_t *request);
 const char *http_request_get_error_name(http_request_t *request);
 const char *http_request_get_error_description(http_request_t *request);
 const char *http_request_get_method(http_request_t *request);

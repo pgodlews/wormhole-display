@@ -625,6 +625,21 @@ httpd_thread(void *arg)
                            http_request_get_error_description(connection->request),
                            data);
                 free (data);
+                /* Android port: tell the client why, if it can still hear it */
+                int status = http_request_get_reject_status(connection->request);
+                if (status) {
+                    const char *protocol = http_request_get_protocol(connection->request);
+                    http_response_t *response = http_response_create();
+                    assert(response);
+                    http_response_init(response, protocol ? protocol : "RTSP/1.0", status,
+                                       status == 413 ? "Content Too Large" : "Request Header Fields Too Large");
+                    http_response_add_header(response, "Connection", "close");
+                    http_response_finish(response, NULL, 0);
+                    int datalen;
+                    const char *data = http_response_get_data(response, &datalen);
+                    httpd_send_all(connection->socket_fd, data, datalen);
+                    http_response_destroy(response);
+                }
                 httpd_remove_connection(httpd, connection, 0);
                 continue;
             }
