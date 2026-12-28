@@ -170,12 +170,17 @@ static void cb_audio_process(void *cls, raop_ntp_t *ntp, audio_decode_struct *da
     if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionDescribe(env); (*env)->ExceptionClear(env); }
 }
 
+static jstring utf8_jstring(JNIEnv *env, const char *s);
+
 static void cb_report_client_request(void *cls, char *deviceid, char *model, char *name, bool *admit) {
     *admit = true;
     LOGI("client request: %s (%s)", name ? name : "?", model ? model : "?");
     JNIEnv *env = env_for_thread();
     if (!env) return;
-    jstring jname = (*env)->NewStringUTF(env, name ? name : "Mac");
+    /* The name is the sender's: standard UTF-8 (an emoji is 4 bytes) or arbitrary bytes, neither of
+     * which NewStringUTF accepts (it takes Modified UTF-8 and aborts under CheckJNI). */
+    jstring jname = utf8_jstring(env, name ? name : "Mac");
+    if (!jname) return;
     call_void(g_on_client_connected, jname);
     (*env)->DeleteLocalRef(env, jname);
 }
