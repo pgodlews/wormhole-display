@@ -63,6 +63,7 @@ struct pairing_session_s {
   
     /* srp items */
     srp_t *srp;
+    bool srp_proof_ok;   /* Android port: the client proof (pair-setup-pin step 2) was validated */
 };
 
 static int
@@ -520,6 +521,7 @@ srp_new_user(pairing_session_t *session, pairing_t *pairing, const char *device_
     }
 
     strncpy(session->username, device_id, SRP_USERNAME_SIZE);
+    session->srp_proof_ok = false;
     
     if (session->srp) {
         free (session->srp);
@@ -572,6 +574,12 @@ srp_validate_proof(pairing_session_t *session, pairing_t *pairing, const unsigne
                    int len_A, unsigned char *proof, int proof_len) {
     int authenticated  = 0;
     const unsigned char *B =  NULL;
+    /* Android port: step 2 needs the state made by step 1 (absent if a sender skips step 1
+     * or retries after a failed proof). */
+    if (!session->srp) {
+        return -1;
+    }
+    session->srp_proof_ok = false;
     const unsigned char *b = session->srp->private_key;
     int len_b = SRP_PRIVATE_KEY_SIZE;
     int len_B = 0;
@@ -602,6 +610,7 @@ srp_validate_proof(pairing_session_t *session, pairing_t *pairing, const unsigne
     memcpy(session->srp->session_key, session_key, len_K);
     memcpy(proof, M2, proof_len);
     srp_verifier_delete(verifier);
+    session->srp_proof_ok = true;
     return 0;
 }
 int
@@ -610,6 +619,17 @@ srp_confirm_pair_setup(pairing_session_t *session, pairing_t *pairing,
     unsigned char aesKey[16] = {0}, aesIV[16] = {0};
     unsigned char hash[SHA512_DIGEST_LENGTH] = {0};
     unsigned char pk[ED25519_KEY_SIZE] = {0};
+    /* Android port: step 3 is valid only after step 2 validated the client proof on this
+     * session; only then does session_key hold the negotiated SRP key. */
+    if (!session->srp || !session->srp_proof_ok) {
+        if (session->srp) {
+            free(session->srp);
+            session->srp = NULL;
+        }
+        session->srp_proof_ok = false;
+        return -1;
+    }
+    session->srp_proof_ok = false;
     /* decrypt client epk to get client pk, authenticate with auth_tag*/ 
 
     const char *salt = "Pair-Setup-AES-Key";
