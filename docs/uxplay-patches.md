@@ -37,6 +37,7 @@ marked "Android JNI addition").
 | `raop_ntp.c` | The timing thread checks `running` before its 3 s sleep: a stop signal sent while it waited for a reply was lost, and `raop_ntp_stop` (on the HTTP thread) then blocked every other connection for 3 s. |
 | `raop_handlers.h` | A repeated first `SETUP` on a connection destroys the previous audio, mirror and timing sessions (upstream overwrote the pointers and leaked their threads and sockets). |
 | `raop_rtp.c` | `raop_rtp_stop` frees the two socket sessions, which own the sockets (from upstream b29411f; each audio session leaked both), and also joins an audio thread that ended by itself. |
+| `raop_rtp.c` | A failed receive on the audio control or data socket is ignored (from upstream 4c86094, extended to the data socket); its -1 became a packet length of 4 GB. |
 
 These are deliberate correctness changes. No upstream-version claim is made;
 reconcile each with upstream during the next controlled vendor update. The UxPlay
