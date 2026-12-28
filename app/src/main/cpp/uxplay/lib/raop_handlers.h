@@ -327,7 +327,7 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
         /* this is the initial pair-setup-pin request */
         const char *salt = NULL;
         char pin[6] = { '\0' };
-        const char *pk = NULL;
+        char *pk = NULL;
         int len_pk = 0, len_salt = 0;
         char *method = NULL;
         char *user = NULL;
@@ -377,6 +377,7 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
         plist_t res_root_node = plist_new_dict();
         plist_t res_salt_node = plist_new_data(salt, len_salt);
         plist_t res_pk_node = plist_new_data(pk, len_pk);
+        free(pk);
         plist_dict_set_item(res_root_node, "pk", res_pk_node);	
         plist_dict_set_item(res_root_node, "salt", res_salt_node);
         plist_to_bin(res_root_node, response_data, (uint32_t*) response_datalen);
@@ -445,6 +446,7 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
         if (logger_debug) {
             char *str = utils_data_to_string((const unsigned char *) client_epk, client_epk_len, 16);
             logger_log(raop->logger, LOGGER_DEBUG, "client_epk %d:\n%s\n", (int) client_epk_len, str);
+            free (str);
             str = utils_data_to_string((const unsigned char *) client_authtag, client_authtag_len, 16);
             logger_log(raop->logger, LOGGER_DEBUG, "client_authtag  %d:\n%s\n", (int) client_authtag_len, str);
             free (str);
@@ -1058,8 +1060,8 @@ raop_handler_setup(raop_conn_t *conn,
             get_pairing_session_client_data(conn->session, &client_device_id, &client_pk);
             if (client_pk && !strcmp(deviceID, client_device_id)) { 
                 raop->callbacks.register_client(raop->callbacks.cls, client_device_id, client_pk, name); 
-                free (client_pk);
             }
+            free (client_pk);
         }
         plist_mem_free(deviceID);
         deviceID = NULL;

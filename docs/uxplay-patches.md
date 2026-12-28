@@ -28,6 +28,7 @@ marked "Android JNI addition").
 | `mdnsd/dnssd_mdnsd.c` | Build a unique mDNS hostname from `hwaddr` instead of `gethostname()`, which returns "localhost" on Android and caused LAN collisions and misrouted connections across multiple receivers. |
 | `pairing.c` | `srp_validate_proof` refuses a client key with `A % N == 0`: `srp_verifier_new` returns NULL for it, which upstream dereferences (remote crash in PIN mode). |
 | `crypto.c` / `pairing.c` / `raop_handlers.h` | `pair-verify` with a client X25519 key that has no shared secret (e.g. all zeros) gets 470: `x25519_derive_secret` returns an error (upstream calls `exit()`, so one request from any host on the LAN ended the app), and a failed handshake is no longer answered with uninitialized bytes. |
+| `srp.c` / `pairing.c` / `pairing.h` / `crypto.c` / `raop_handlers.h` | PIN pairing memory leaks a sender could repeat without limit (from upstream 60e6430, extended to the error paths): `srp_new_user` frees its salt and verifier and the caller frees the server key; `srp.c` no longer leaks `b` and the `N`/`g` constants; `pk_to_base64` frees its buffer. |
 
 These are deliberate correctness changes. No upstream-version claim is made;
 reconcile each with upstream during the next controlled vendor update. The UxPlay

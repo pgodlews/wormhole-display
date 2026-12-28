@@ -517,7 +517,7 @@ random_pin() {
 
 int
 srp_new_user(pairing_session_t *session, pairing_t *pairing, const char *device_id, const char *pin,
-             const char **salt, int *len_salt, const char **pk, int *len_pk) {
+             const char **salt, int *len_salt, char **pk, int *len_pk) {
     if (strlen(device_id) > SRP_USERNAME_SIZE) {
         return -1;
     }
@@ -550,6 +550,8 @@ srp_new_user(pairing_session_t *session, pairing_t *pairing, const char *device_
                                        (const unsigned char **) &srp_v, &len_v,
                                        NULL, NULL);
     if (len_s != SRP_SALT_SIZE || len_v != SRP_VERIFIER_SIZE) {
+        free(srp_s);
+        free(srp_v);
         return -3;
     }
 
@@ -564,7 +566,10 @@ srp_new_user(pairing_session_t *session, pairing_t *pairing, const char *device_
                                     srp_b, len_b,
                                     (const unsigned char **) &srp_B, &len_B,
                                     NULL, NULL, 1);
+    free(srp_s);
+    free(srp_v);
 
+    /* the caller frees *pk; *salt belongs to the session */
     *pk = (char *) srp_B;
     *len_pk = len_B;
 
@@ -611,6 +616,7 @@ srp_validate_proof(pairing_session_t *session, pairing_t *pairing, const unsigne
     }
     session_key = srp_verifier_get_session_key(verifier, &len_K);
     if (len_K != SRP_SESSION_KEY_SIZE) {
+        srp_verifier_delete(verifier);
         return -2;
     }
     memcpy(session->srp->session_key, session_key, len_K);
