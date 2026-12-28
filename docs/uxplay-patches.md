@@ -30,6 +30,7 @@ marked "Android JNI addition").
 | `crypto.c` / `pairing.c` / `raop_handlers.h` | `pair-verify` with a client X25519 key that has no shared secret (e.g. all zeros) gets 470: `x25519_derive_secret` returns an error (upstream calls `exit()`, so one request from any host on the LAN ended the app), and a failed handshake is no longer answered with uninitialized bytes. |
 | `srp.c` / `pairing.c` / `pairing.h` / `crypto.c` / `raop_handlers.h` | PIN pairing memory leaks a sender could repeat without limit (from upstream 60e6430, extended to the error paths): `srp_new_user` frees its salt and verifier and the caller frees the server key; `srp.c` no longer leaks `b` and the `N`/`g` constants; `pk_to_base64` frees its buffer. |
 | `pairing.c` | `srp_new_user` accepts a salt or verifier with leading zero bytes (from upstream 28ed70a and 9c7af37); it failed the attempt, about 1 PIN pairing in 128. |
+| `pairing.c` | `pairing_session_handshake` frees the keys of an earlier handshake first (from upstream d9e4269); each repeated `pair-verify` step 1 leaked three keys. A failed handshake leaves the session without one. |
 
 These are deliberate correctness changes. No upstream-version claim is made;
 reconcile each with upstream during the next controlled vendor update. The UxPlay

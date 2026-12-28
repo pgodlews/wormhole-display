@@ -174,6 +174,18 @@ pairing_session_is_setup_key(pairing_session_t *session, const unsigned char ed_
     return session->pair_setup && !memcmp(session->client_pk, ed_key, ED25519_KEY_SIZE);
 }
 
+/* Android port (from upstream d9e4269): forget the keys of an earlier handshake */
+static void
+pairing_session_reset_keys(pairing_session_t *session)
+{
+    ed25519_key_destroy(session->ed_theirs);
+    session->ed_theirs = NULL;
+    x25519_key_destroy(session->ecdh_ours);
+    session->ecdh_ours = NULL;
+    x25519_key_destroy(session->ecdh_theirs);
+    session->ecdh_theirs = NULL;
+}
+
 int
 pairing_session_handshake(pairing_session_t *session, const unsigned char ecdh_key[X25519_KEY_SIZE],
                           const unsigned char ed_key[ED25519_KEY_SIZE])
@@ -183,6 +195,10 @@ pairing_session_handshake(pairing_session_t *session, const unsigned char ecdh_k
     if (session->status == STATUS_FINISHED) {
         return -1;
     }
+
+    /* a repeated handshake replaces the previous one, also if it fails below */
+    pairing_session_reset_keys(session);
+    session->status = STATUS_SETUP;
 
     session->ecdh_theirs = x25519_key_from_raw(ecdh_key);
     session->ed_theirs = ed25519_key_from_raw(ed_key);
