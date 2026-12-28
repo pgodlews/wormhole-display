@@ -94,8 +94,17 @@ mirror_buffer_init(logger_t *logger, const unsigned char *aeskey)
 void mirror_buffer_decrypt(mirror_buffer_t *mirror_buffer, unsigned char* input, unsigned char* output, int inputLen) {
     // Start decrypting
     if (mirror_buffer->nextDecryptCount > 0) {//mirror_buffer->nextDecryptCount = 10
-        for (int i = 0; i < mirror_buffer->nextDecryptCount; i++) {
-            output[i] = (input[i] ^ mirror_buffer->og[(16 - mirror_buffer->nextDecryptCount) + i]);
+        /* Android port (after upstream b1be2bd): a frame can be shorter than the leftover keystream.
+         * Use only as much as the frame needs and keep the rest for the next one; using it all
+         * writes past the end of output and puts the keystream out of step. */
+        int n = mirror_buffer->nextDecryptCount;
+        int m = (inputLen < n ? inputLen : n);
+        for (int i = 0; i < m; i++) {
+            output[i] = (input[i] ^ mirror_buffer->og[(16 - n) + i]);
+        }
+        if (m < n) {
+            mirror_buffer->nextDecryptCount = n - m;
+            return;
         }
     }
     // Handling encrypted bytes

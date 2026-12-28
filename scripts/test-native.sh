@@ -18,3 +18,7 @@ fi
   -I"$repo_dir/app/src/main/cpp" \
   "$repo_dir/tests/native/dmap_test.c" "$repo_dir/app/src/main/cpp/dmap.c" -o "$test_dir/dmap-test"
 "$test_dir/dmap-test"
+"${CC:-clang}" -g -O1 -fsanitize="${SANITIZERS:-undefined}" -fno-omit-frame-pointer -fno-sanitize-recover=all \
+  -I"$ux" \
+  "$repo_dir/tests/native/mirror_buffer_test.c" -o "$test_dir/mirror-buffer-test"
+"$test_dir/mirror-buffer-test"
