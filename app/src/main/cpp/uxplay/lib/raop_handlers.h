@@ -398,6 +398,16 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
             logger_log(raop->logger, LOGGER_DEBUG, "client SRP6a proof <M> :\n%s", str);	    
             free (str);
         }
+        /* Android port: the lengths are the sender's; a short field must not be read past its end */
+        if (!client_pk || !client_proof || client_pk_len == 0 || client_pk_len > 1024 ||
+            client_proof_len < sizeof(proof)) {
+            logger_log(raop->logger, LOGGER_ERR, "pair-setup-pin (step 2): malformed pk (%d bytes) or proof (%d bytes)",
+                       (int) client_pk_len, (int) client_proof_len);
+            free (client_proof);
+            free (client_pk);
+            plist_free(req_root_node);
+            goto authentication_failed;
+        }
         memcpy(proof, client_proof, sizeof(proof));
         free (client_proof);
         int ret = srp_validate_proof(conn->session, raop->pairing, (const unsigned char *) client_pk,
@@ -440,6 +450,16 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
             free (str);
         }
 
+        /* Android port: the lengths are the sender's; a short field must not be read past its end */
+        if (!client_epk || !client_authtag || client_epk_len < ED25519_KEY_SIZE ||
+            client_authtag_len < GCM_AUTHTAG_SIZE) {
+            logger_log(raop->logger, LOGGER_ERR, "pair-setup-pin (step 3): malformed epk (%d bytes) or authTag (%d bytes)",
+                       (int) client_epk_len, (int) client_authtag_len);
+            free (client_authtag);
+            free (client_epk);
+            plist_free(req_root_node);
+            goto authentication_failed;
+        }
         memcpy(epk, client_epk, ED25519_KEY_SIZE);
         memcpy(authtag, client_authtag, GCM_AUTHTAG_SIZE);
         free (client_authtag);
@@ -1056,6 +1076,20 @@ raop_handler_setup(raop_conn_t *conn,
         }
 
         plist_get_data_val(req_eiv_node, &eiv, &eiv_len);
+        char* ekey = NULL;
+        uint64_t ekey_len = 0;
+        plist_get_data_val(req_ekey_node, &ekey, &ekey_len);
+        /* Android port: the lengths are the sender's; short fields must not be read past their end */
+        if (!eiv || !ekey || eiv_len < sizeof(aesiv) || ekey_len < sizeof(eaeskey)) {
+            logger_log(raop->logger, LOGGER_ERR, "SETUP 1: malformed eiv (%d bytes) or ekey (%d bytes)",
+                       (int) eiv_len, (int) ekey_len);
+            free(eiv);
+            free(ekey);
+            plist_free(res_root_node);
+            plist_free(req_root_node);
+            http_response_init(response, "RTSP/1.0", 400, "Bad Request");
+            return;
+        }
         memcpy(aesiv, eiv, 16);
         free(eiv);	
         logger_log(raop->logger, LOGGER_DEBUG, "eiv_len = %llu", eiv_len);
@@ -1065,15 +1099,12 @@ raop_handler_setup(raop_conn_t *conn,
             free(str);
         }
 
-        char* ekey = NULL;
-        uint64_t ekey_len = 0;
-        plist_get_data_val(req_ekey_node, &ekey, &ekey_len);
         memcpy(eaeskey,ekey,72);
         free(ekey);
         logger_log(raop->logger, LOGGER_DEBUG, "ekey_len = %llu", ekey_len);
         // eaeskey is 72 bytes, aeskey is 16 bytes
         if (logger_debug) {
-            char *str = utils_data_to_string((unsigned char *) eaeskey, ekey_len, 16);
+            char *str = utils_data_to_string((unsigned char *) eaeskey, sizeof(eaeskey), 16);
             logger_log(raop->logger, LOGGER_DEBUG, "ekey:\n%s", str);
             free (str);
         }

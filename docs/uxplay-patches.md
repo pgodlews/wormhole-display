@@ -22,6 +22,7 @@ marked "Android JNI addition").
 | `pairing.c` / `pairing.h` | `pairing_session_is_verified` and `pairing_session_is_setup_key` helpers for the PIN-mode checks. |
 | `raop.c` | Request dispatch hardening: the AirPlay video (HLS) `HTTP/1.1` handlers are dispatched only when HLS support is on (upstream only dropped requests without `CSeq`, so `CSeq` + `HTTP/1.1` reached them with HLS off); a changed `X-Apple-Session-ID` gets 400 instead of `assert(!strcmp(..., NULL))`. |
 | `http_handlers.h` | NULL guards for sender input (only reachable with HLS support on): `/scrub?` and `/rate?` without `=`, `/fp-setup2` without a body. |
+| `raop_handlers.h` | Length checks before fixed-size copies of sender plist data: `SETUP` `eiv` (16) / `ekey` (72) -> 400; `pair-setup-pin` `proof` (64), `epk` (32), `authTag` (16) -> 470. Upstream copied the fixed size whatever the field length (heap over-read). |
 | `mdnsd/dnssd_mdnsd.c` | Build a unique mDNS hostname from `hwaddr` instead of `gethostname()`, which returns "localhost" on Android and caused LAN collisions and misrouted connections across multiple receivers. |
 
 These are deliberate correctness changes. No upstream-version claim is made;
