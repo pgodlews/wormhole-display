@@ -38,7 +38,7 @@ app/src/main/java/io/github/pgodlews/wormhole/
     PairedClients.kt                      senders paired via the optional on-screen PIN
 scripts/build.sh                          build APK → dist/wormhole-display.apk
 scripts/build-deps.sh                     rebuild the native deps (rarely needed)
-scripts/test-native.sh                    host regression tests for the vendored mirror loop and the DMAP parser
+scripts/test-native.sh                    host regression tests for the vendored mirror loop, video decryption and the DMAP parser; checks the prebuilt libs
 scripts/capture-diagnostics.sh            record logcat, markers, screenshots and compositor state over adb
 docs/architecture.md                      design overview
 docs/diagnosing-video.md                  capture procedure and reference for the `[diag]` log lines

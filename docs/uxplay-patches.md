@@ -81,7 +81,8 @@ GUARD_MALLOC=1 ./scripts/test-native.sh
 ```
 
 The native tests (`tests/native/`) drive the real `raop_rtp_mirror.c` loop over
-loopback sockets with UBSan in fail-fast mode; `GUARD_MALLOC=1` adds macOS strict
-Guard Malloc. Crypto, NTP and plist are stubbed, so they cover parser and lifetime
+loopback sockets, and `mirror_buffer.c` with frames of every short length, with UBSan in
+fail-fast mode; `GUARD_MALLOC=1` adds macOS strict
+Guard Malloc. Crypto, NTP and plist are stubbed, so the tests cover parser and lifetime
 paths, not live sender compatibility. On a host with a working ASan runtime,
 `SANITIZERS=address,undefined ./scripts/test-native.sh` enables ASan as well.
