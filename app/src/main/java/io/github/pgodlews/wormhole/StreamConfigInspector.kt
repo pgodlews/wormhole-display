@@ -137,6 +137,12 @@ internal class StreamConfigInspector {
             val k = ue()
             return if (k and 1 == 1) (k + 1) / 2 else -(k / 2)
         }
+
+        fun validTrailingBits(): Boolean {
+            if (!flag()) return false
+            while (pos < bitCount) if (flag()) return false
+            return true
+        }
     }
 
     internal companion object {
@@ -145,6 +151,57 @@ internal class StreamConfigInspector {
         private const val MAX_UNITS = 12
         private const val MAX_HEX_BYTES = 512
         private val HEX = "0123456789abcdef".toCharArray()
+
+        // Deliberately conservative subset of H.264 7.3.2.1 and Annex E. Unknown syntax,
+        // missing restrictions and truncation must never imply zero reordering.
+        fun noAvcReordering(data: ByteArray, header: Int, end: Int): Boolean = runCatching {
+            if (end - header !in 5..4096 || data[header].toInt() and 0x9f != 7) return false
+            val r = BitReader(data.copyOfRange(header, end), 1)
+            val profile = r.bits(8)
+            if (profile !in listOf(66, 77, 100)) return false
+            r.skip(16)
+            if (r.ue() != 0) return false // single SPS
+            if (profile == 100) {
+                if (r.ue() != 1 || r.ue() != 0 || r.ue() != 0) return false // 8-bit 4:2:0
+                r.skip(1)
+                if (r.flag()) return false // custom scaling matrices
+            }
+            if (r.ue() > 12) return false
+            when (r.ue()) {
+                0 -> if (r.ue() > 12) return false
+                2 -> Unit
+                else -> return false
+            }
+            val refs = r.ue()
+            r.skip(1)
+            if (r.ue() >= 256 || r.ue() >= 256 || !r.flag()) return false // progressive only
+            r.skip(1)
+            if (r.flag()) repeat(4) { r.ue() }
+            if (!r.flag()) return false // VUI
+            if (r.flag() && r.bits(8) == 255) r.skip(32)
+            if (r.flag()) r.skip(1)
+            if (r.flag()) {
+                r.skip(4)
+                if (r.flag()) r.skip(24)
+            }
+            if (r.flag()) { r.ue(); r.ue() }
+            if (r.flag()) r.skip(65)
+            if (r.flag() || r.flag()) return false // NAL or VCL HRD
+            r.skip(1)
+            if (!r.flag()) return false // bitstream_restriction_flag
+            r.skip(1)
+            repeat(4) { if (r.ue() > 16) return false }
+            r.ue() == 0 && r.ue() in refs..16 && r.validTrailingBits()
+        }.getOrDefault(false)
+
+        fun isAvcIntraOrPredicted(data: ByteArray, header: Int, end: Int): Boolean = runCatching {
+            val r = BitReader(data.copyOfRange(header, minOf(end, header + 16)), 1)
+            r.ue() // first_mb_in_slice
+            when (r.ue()) { // slice_type, including the all-slices variants
+                0, 2, 5, 7 -> true
+                else -> false
+            }
+        }.getOrDefault(false)
 
         // The queue prepends the saved SPS to the first AVC picture. Bound parsing to
         // the first unit even if the rest of the picture is several megabytes long.

@@ -76,6 +76,7 @@ class VideoRenderer(
             active = true
             sessionHevc = false
             input.reset()
+            input.beginPictureOrderCheck(hardwareRate > 0)
             input.resetStatistics()
             diagnostics = VideoDiagnostics(session)
             streamConfig.reset()
@@ -223,28 +224,36 @@ class VideoRenderer(
                            else MediaCodec.createDecoderByType(frameCodec.mime)
             var codec = create()
             val tune = DecoderLatency.eligible(rate, codec.name)
-            val format = DecoderLatency.start(tune, { error ->
-                Log.w(TAG, "Hardware latency hints rejected; retrying original format", error)
-                codec = create()
-            }) { tuned ->
+            val size = if (tune && support == null) StreamConfigInspector.initialAvcSize(first.bytes) else null
+            val order = first.decodeOrder && size != null && codec.name == "OMX.qcom.video.decoder.avc"
+            fun configure(tuned: Boolean, useOrder: Boolean): MediaFormat {
                 try {
-                    val size = if (tuned && support == null) StreamConfigInspector.initialAvcSize(first.bytes) else null
                     val settings = MediaFormat.createVideoFormat(frameCodec.mime,
-                        size?.first ?: support?.width ?: 1920, size?.second ?: support?.height ?: 1080)
+                        (if (tuned) size?.first else null) ?: support?.width ?: 1920,
+                        (if (tuned) size?.second else null) ?: support?.height ?: 1080)
                     if (tuned) {
                         settings.setInteger(MediaFormat.KEY_PRIORITY, 0)
                         settings.setInteger(MediaFormat.KEY_OPERATING_RATE, rate.coerceAtMost(60))
-                        // Best effort on Android 10. Leave picture reordering to the decoder.
                         settings.setInteger(DecoderLatency.QCOM_LOW_LATENCY, 1)
+                        if (useOrder) settings.setInteger(DecoderLatency.QCOM_PICTURE_ORDER, 1)
                     }
                     codec.configure(settings, target, null, 0)
                     codec.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT)
                     codec.start()
-                    settings
+                    return settings
                 } catch (e: Exception) {
                     runCatching { codec.release() }
                     throw e
                 }
+            }
+            val format = DecoderLatency.start(tune, { error ->
+                Log.w(TAG, "Hardware latency hints rejected; retrying original format", error)
+                codec = create()
+            }) { tuned ->
+                DecoderLatency.start(tuned && order, { error ->
+                    Log.w(TAG, "Decode order rejected; retrying with normal picture order", error)
+                    codec = create()
+                }) { useOrder -> configure(tuned, useOrder) }
             }
             candidate = codec
             createFailures = 0
