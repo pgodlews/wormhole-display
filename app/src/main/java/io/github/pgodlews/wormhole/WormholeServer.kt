@@ -233,6 +233,12 @@ object WormholeServer {
             .onFailure { Log.w(TAG, "could not switch native diagnostics", it) }
     }
 
+    val adaptivePresentation: Boolean get() = prefs.getBoolean("adaptive_presentation", false)
+
+    fun setAdaptivePresentation(enabled: Boolean) {
+        prefs.edit().putBoolean("adaptive_presentation", enabled).apply()
+    }
+
     fun setHevcEnabled(enabled: Boolean) {
         if (hevcEnabled == enabled) return
         hevcEnabled = enabled
@@ -596,7 +602,7 @@ object WormholeServer {
                 sessionResolution = ""
                 sessionCodec = ""
                 dismissOrientationNotice()
-                renderer.beginSession()
+                renderer.beginSession(adaptivePresentation = adaptivePresentation)
                 audioRenderer.beginSession()
                 // Off this thread: it delivers the stream, and enumerating decoders can take a while.
                 if (debugOverlayEnabled) Thread({ logSessionDiagnostics() }, "Wormhole diagnostics").start()

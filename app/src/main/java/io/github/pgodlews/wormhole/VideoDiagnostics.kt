@@ -51,6 +51,7 @@ internal class VideoDiagnostics(
     private var decoded = 0L
     private var released = 0L
     private var skipped = 0L
+    private var catchUpSkipped = 0L
     private var unmatchedOutput = 0L
     private var trackingEvicted = 0L
     private var abandoned = 0L
@@ -83,8 +84,9 @@ internal class VideoDiagnostics(
         pending.addLast(Pending(frame.receivedNanos / 1000, frame.ingressNanos, now))
     }
 
-    @Synchronized fun output(pts: Long, render: Boolean, available: Long, releasedAt: Long) {
+    @Synchronized fun output(pts: Long, render: Boolean, available: Long, releasedAt: Long, catchUp: Boolean = false) {
         decoded++
+        if (catchUp && !render) catchUpSkipped++
         if (render) released++ else skipped++
         releaseCall.add(releasedAt - available)
         // Match by PTS, not FIFO: reordered output and duplicate microsecond PTS are possible.
@@ -123,7 +125,7 @@ internal class VideoDiagnostics(
         "overflows=${queue.overflowEvents} overflowDiscarded=${queue.overflowDiscarded} " +
         "rejectedPictures=${queue.rejectedPictures} oversizedPackets=${queue.oversizedPackets} " +
         "minInputCapacity=${if (minInputCapacity == Int.MAX_VALUE) 0 else minInputCapacity} maxInputCapacity=$maxInputCapacity " +
-        "ntpLocalNs=$ntpLocal ntpRemoteNs=$ntpRemote ",
+        "catchUpSkipped=$catchUpSkipped ntpLocalNs=$ntpLocal ntpRemoteNs=$ntpRemote ",
         listOf("handoffUs" to handoff.snapshot(), "queueToSubmitUs" to queueAge.snapshot(),
             "inputCallUs" to inputCall.snapshot(), "submitToOutputUs" to decode.snapshot(),
             "releaseCallUs" to releaseCall.snapshot(), "ingressToReleaseUs" to ingressToRelease.snapshot())

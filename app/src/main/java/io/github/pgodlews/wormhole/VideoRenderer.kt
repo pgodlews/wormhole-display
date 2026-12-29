@@ -31,6 +31,7 @@ class VideoRenderer(
     private var active = false
     private var closed = false
     private var sessionHevc = false
+    @Volatile private var adaptivePresentation = false
     private var session = 0L
     private var diagnostics = VideoDiagnostics(session)
     private val streamConfig = StreamConfigInspector()
@@ -67,8 +68,9 @@ class VideoRenderer(
         }
     }
 
-    fun beginSession() = synchronized(stateLock) {
+    fun beginSession(adaptivePresentation: Boolean = false) = synchronized(stateLock) {
         if (!closed) {
+            this.adaptivePresentation = adaptivePresentation
             session++
             active = true
             sessionHevc = false
@@ -269,24 +271,42 @@ class VideoRenderer(
     }
 
     private fun drainOutput(decoder: MediaCodec, render: Boolean, measurements: VideoDiagnostics) {
+        val adaptive = render && adaptivePresentation
+        var pending: LatePicture? = null
+        fun release(index: Int, pts: Long, renderAt: Long, available: Long, skip: Boolean) {
+            val show = render && !skip
+            if (show && renderAt > available + RENDER_AHEAD_MIN_NANOS && renderAt - available < RENDER_AHEAD_MAX_NANOS) {
+                decoder.releaseOutputBuffer(index, renderAt)
+            } else {
+                if (!skip) {
+                    if (renderAt != 0L) lateReleases++ else immediateReleases++
+                }
+                decoder.releaseOutputBuffer(index, show)
+            }
+            val releasedAt = System.nanoTime()
+            measurements.output(pts, show, available, releasedAt, skip)
+            if (show) telemetry.onFrameRendered(releasedAt)
+        }
         // Bound a pass so lifecycle work and input cannot be starved by continuous output.
-        repeat(32) {
+        for (pass in 0 until 32) {
             val index = decoder.dequeueOutputBuffer(info, 0)
+            val available = if (index >= 0) System.nanoTime() else 0L
+            val renderAt = if (index >= 0) renderTimes.take(info.presentationTimeUs) else 0L
+            val picture = adaptive && index >= 0 && info.size > 0 && info.flags and
+                (MediaCodec.BUFFER_FLAG_CODEC_CONFIG or MediaCodec.BUFFER_FLAG_END_OF_STREAM) == 0
+            pending?.let {
+                val skip = picture && it.supersededBy(info.presentationTimeUs, renderAt, available)
+                release(it.index, it.ptsUs, it.deadline, it.available, skip)
+            }
+            pending = null
             when {
                 index >= 0 -> {
-                    val available = System.nanoTime()
-                    val renderAt = renderTimes.take(info.presentationTimeUs)
-                    if (render && renderAt > available + RENDER_AHEAD_MIN_NANOS && renderAt - available < RENDER_AHEAD_MAX_NANOS) {
-                        // SurfaceFlinger shows the picture at renderAt, in step with the audio.
-                        decoder.releaseOutputBuffer(index, renderAt)
+                    val pts = info.presentationTimeUs
+                    if (picture && pass < 31 && LatePicture.isLate(pts, renderAt, available)) {
+                        pending = LatePicture(index, pts, renderAt, available)
                     } else {
-                        if (renderAt != 0L) lateReleases++ else immediateReleases++
-                        decoder.releaseOutputBuffer(index, render)
+                        release(index, pts, renderAt, available, false)
                     }
-                    val releasedAt = System.nanoTime()
-                    measurements.output(info.presentationTimeUs, render, available, releasedAt)
-                    // This counts release-to-surface requests, not physical panel presentation.
-                    if (render) telemetry.onFrameRendered(releasedAt)
                 }
                 index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     val format = decoder.outputFormat
