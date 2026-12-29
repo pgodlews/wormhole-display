@@ -596,7 +596,7 @@ object WormholeServer {
                 sessionResolution = ""
                 sessionCodec = ""
                 dismissOrientationNotice()
-                renderer.beginSession()
+                renderer.beginSession(_displayInfo.value.refreshRate)
                 audioRenderer.beginSession()
                 // Off this thread: it delivers the stream, and enumerating decoders can take a while.
                 if (debugOverlayEnabled) Thread({ logSessionDiagnostics() }, "Wormhole diagnostics").start()

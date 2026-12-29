@@ -108,6 +108,29 @@ video diagnostics report were already logged and are in `wormhole.txt` too.
 | `range=full` but `decoder-output` says `color-range=2(limited)` (or the reverse) | either | Range mismatch between the stream and the decoder. |
 | `changed` with a new `size=` and a new `sender-size` when the phone stops showing the video | – | The sender switched this screen from mirroring the phone to showing the video alone. |
 
+## Qualcomm hardware decoding
+
+For `OMX.qcom.video.decoder.avc` and `OMX.qcom.video.decoder.hevc`, the receiver automatically
+requests real-time priority, the advertised refresh rate capped at 60 fps as the operating
+rate, and Qualcomm low-latency mode. H.264 also uses the initial stream dimensions when
+available. The decoder may ignore hints or draw more power. If startup fails, the receiver
+retries with its original configuration. Other decoders keep their existing settings.
+
+The receiver requests `vendor.qti-ext-dec-picture-order.enable=1` only when the stream
+signals zero reordering. For H.264 it checks the progressive sequence header and I/P
+slices. For HEVC it requires both VPS and SPS limits to be zero and accepts a conservative
+subset of progressive Main/Main10: one layer, one temporal sublayer, parameter set IDs 0,
+and single-slice IDR or TRAIL I/P pictures. The H.265 setting still controls negotiation.
+
+If the decoder rejects picture order at startup, the receiver retries without that hint
+before dropping the other latency hints. If a running decode-order stream becomes
+incompatible, the receiver waits for a random access picture to restart in normal order.
+This can briefly interrupt playback or require a reconnect if no keyframe arrives.
+
+Check `decoder started` for the requested format and `decoder format` for the reported output.
+Compare `submitToOutputUs` and `ingressToReleaseUs` in `video_perf` with similar screen motion
+and the same resolution. These times exclude sender processing and physical display latency.
+
 ## Install fails
 
 `INSTALL_FAILED_UPDATE_INCOMPATIBLE` means the installed app was signed with a different key (a release APK from

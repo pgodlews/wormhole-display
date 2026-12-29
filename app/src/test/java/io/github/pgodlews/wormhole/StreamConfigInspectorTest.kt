@@ -13,6 +13,14 @@ class StreamConfigInspectorTest {
     private fun enabledInspector() = StreamConfigInspector().apply { enabled = true }
     private fun annexB(vararg nals: String) = nals.fold(byteArrayOf()) { all, nal -> all + byteArrayOf(0, 0, 0, 1) + bytes(nal) }
 
+    @Test fun `decoder sizing reads only the first AVC parameter set`() {
+        assertEquals(886 to 1920, StreamConfigInspector.initialAvcSize(annexB(AVC_FULL_709_SPS, "68")))
+        assertEquals(1920 to 1080, StreamConfigInspector.initialAvcSize(annexB(AVC_NO_COLOUR_SPS, "68").drop(1).toByteArray()))
+        assertNull(StreamConfigInspector.initialAvcSize(annexB("6700", "68")))
+        assertNull(StreamConfigInspector.initialAvcSize(annexB("68", AVC_FULL_709_SPS)))
+        assertNull(StreamConfigInspector.initialAvcSize(annexB(AVC_FULL_709_SPS)))
+    }
+
     @Test fun `H264 full range BT709 portrait stream`() {
         assertEquals(
             "profile=100(High) level=4.0 chroma=4:2:0 bitDepth=8 size=886x1920 " +

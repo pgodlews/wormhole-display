@@ -16,7 +16,8 @@ internal class VideoFrameQueue(
         val bytes: ByteArray, val receivedNanos: Long, val generation: Long,
         val ntpLocalNanos: Long = 0, val ntpRemoteNanos: Long = 0,
         val ingressNanos: Long = receivedNanos,
-        val codec: VideoCodec = VideoCodec.AVC
+        val codec: VideoCodec = VideoCodec.AVC,
+        val decodeOrder: Boolean = false
     )
     data class Stats(
         val depth: Int, val bytes: Int, val oldestAgeNanos: Long,
@@ -37,6 +38,29 @@ internal class VideoFrameQueue(
     private var codec = VideoCodec.AVC
     private var suppressRasl = false
     private var needsIdr = true
+    private var checkOrder = false
+    private var safeSps = false
+    private var safeVps = false
+    private var safePps = false
+    private var decodeOrder = false
+    private var orderActive = false
+
+    @Synchronized fun beginPictureOrderCheck(enabled: Boolean) {
+        checkOrder = enabled
+        safeSps = false
+        safeVps = false
+        safePps = false
+        decodeOrder = false
+        orderActive = false
+    }
+
+    // Recheck after codec selection: queued pictures may have changed eligibility.
+    // An ordinary decoder must never be reset solely because the slice type changed.
+    @Synchronized fun selectPictureOrder(expectedGeneration: Long, requested: Boolean): Boolean {
+        if (generation != expectedGeneration) return false
+        orderActive = requested && decodeOrder && checkOrder
+        return orderActive
+    }
     private var waitingSince: Long? = null
     private var warmingUp = true
     private var startupSince: Long? = null
@@ -52,7 +76,12 @@ internal class VideoFrameQueue(
         warmingUp = true
         startupSince = null
         suppressRasl = false
-        if (clearConfig) { sps = null; pps = null; vps = null }
+        if (clearConfig) {
+            sps = null; pps = null; vps = null
+            safeSps = false; safeVps = false; safePps = false
+        }
+        decodeOrder = false
+        orderActive = false
     }
 
     @Synchronized fun offer(data: ByteArray, now: Long, ntpLocalNanos: Long = 0, ntpRemoteNanos: Long = 0, ingressNanos: Long = now, codec: VideoCodec = VideoCodec.AVC) {
@@ -70,6 +99,7 @@ internal class VideoFrameQueue(
         var idr = false
         var picture = false
         var rasl = false
+        var safePicture = true
         var pos = startCode(data, 0)
         while (pos >= 0) {
             val prefix = if (data[pos + 2].toInt() == 1) 3 else 4
@@ -80,6 +110,17 @@ internal class VideoFrameQueue(
             if (codec == VideoCodec.HEVC) {
                 if (header + 1 >= end) { pos = next; continue }
                 val type = (data[header].toInt() ushr 1) and 63
+                if (checkOrder && type in 32..34) {
+                    val safe = StreamConfigInspector.hevcOrderHeader(data, header, end)
+                    when (type) {
+                        32 -> safeVps = safe
+                        33 -> safeSps = safe
+                        34 -> safePps = safe
+                    }
+                    if (!safe) checkOrder = false
+                }
+                if (checkOrder && type < 32 &&
+                    !StreamConfigInspector.hevcOrderSlice(data, header, end)) safePicture = false
                 when (type) {
                     in 16..21 -> { idr = true; picture = true } // BLA, IDR, CRA random access
                     in 0..9 -> { picture = true; if (type == 8 || type == 9) rasl = true }
@@ -88,9 +129,21 @@ internal class VideoFrameQueue(
                     34 -> pps = data.copyOfRange(pos, end)
                 }
             } else when (data[header].toInt() and 31) {
-                5 -> { idr = true; picture = true }
-                1, 2, 3, 4 -> picture = true
-                7 -> sps = data.copyOfRange(pos, end)
+                1, 5 -> {
+                    if (data[header].toInt() and 31 == 5) idr = true
+                    picture = true
+                    if (checkOrder && safeSps && !StreamConfigInspector.isAvcIntraOrPredicted(data, header, end)) {
+                        safePicture = false
+                    }
+                }
+                2, 3, 4 -> { picture = true; safePicture = false }
+                7 -> {
+                    sps = data.copyOfRange(pos, end)
+                    if (checkOrder) {
+                        safeSps = StreamConfigInspector.noAvcReordering(data, header, end)
+                        if (!safeSps) checkOrder = false
+                    }
+                }
                 8 -> pps = data.copyOfRange(pos, end)
             }
             pos = next
@@ -104,6 +157,10 @@ internal class VideoFrameQueue(
         }
         // Configuration can arrive in separate packets; never replace SPS with PPS alone.
         if (!picture) return
+        if (!safePicture) checkOrder = false
+        // Never feed a changed stream requiring reordering into a decode-order codec.
+        // Restart at an IDR with the saved configuration and normal presentation order.
+        if (orderActive && !checkOrder) reset(clearConfig = false)
         // CRA may be followed in decode order by leading pictures referring to
         // pre-CRA data. A fresh decoder must not consume those RASL pictures.
         if (suppressRasl && rasl && !idr) return
@@ -131,7 +188,9 @@ internal class VideoFrameQueue(
         }
         if (needsIdr && codec == VideoCodec.HEVC) suppressRasl = true
         val input = if (needsIdr) (vps ?: byteArrayOf()) + sps!! + pps!! + data else data
-        frames.addLast(Frame(input, now, generation, ntpLocalNanos, ntpRemoteNanos, ingressNanos, codec))
+        if (needsIdr) decodeOrder = checkOrder && safeSps &&
+            (codec == VideoCodec.AVC || (safeVps && safePps))
+        frames.addLast(Frame(input, now, generation, ntpLocalNanos, ntpRemoteNanos, ingressNanos, codec, decodeOrder))
         if (startupSince == null) startupSince = now
         bytes += input.size
         peakDepth = maxOf(peakDepth, frames.size)

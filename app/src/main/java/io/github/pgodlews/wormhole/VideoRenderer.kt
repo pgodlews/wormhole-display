@@ -67,12 +67,16 @@ class VideoRenderer(
         }
     }
 
-    fun beginSession() = synchronized(stateLock) {
+    @Volatile private var hardwareRate = 0
+
+    fun beginSession(hardwareRate: Int) = synchronized(stateLock) {
         if (!closed) {
             session++
+            this.hardwareRate = hardwareRate
             active = true
             sessionHevc = false
             input.reset()
+            input.beginPictureOrderCheck(hardwareRate > 0)
             input.resetStatistics()
             diagnostics = VideoDiagnostics(session)
             streamConfig.reset()
@@ -212,14 +216,48 @@ class VideoRenderer(
     private fun createDecoder(target: Surface, measurements: VideoDiagnostics): DecoderPump.Decoder? {
         var candidate: MediaCodec? = null
         return try {
-            val frameCodec = input.peek()?.codec ?: return null
+            val first = input.peek() ?: return null
+            val frameCodec = first.codec
+            val rate = hardwareRate
             val support = if (frameCodec == VideoCodec.HEVC) checkNotNull(hevcDecoder) { "HEVC was not enabled" } else null
-            candidate = if (support != null) MediaCodec.createByCodecName(support.name)
-                        else MediaCodec.createDecoderByType(frameCodec.mime)
-            val format = MediaFormat.createVideoFormat(frameCodec.mime, support?.width ?: 1920, support?.height ?: 1080)
-            candidate.configure(format, target, null, 0)
-            candidate.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT)
-            candidate.start()
+            fun create() = if (support != null) MediaCodec.createByCodecName(support.name)
+                           else MediaCodec.createDecoderByType(frameCodec.mime)
+            var codec = create()
+            val tune = DecoderLatency.eligible(rate, codec.name)
+            val size = if (tune && support == null) StreamConfigInspector.initialAvcSize(first.bytes) else null
+            val order = first.decodeOrder && DecoderLatency.supportsOrder(codec.name, frameCodec, size)
+            fun configure(tuned: Boolean, useOrder: Boolean): MediaFormat {
+                try {
+                    val settings = MediaFormat.createVideoFormat(frameCodec.mime,
+                        (if (tuned) size?.first else null) ?: support?.width ?: 1920,
+                        (if (tuned) size?.second else null) ?: support?.height ?: 1080)
+                    if (tuned) {
+                        settings.setInteger(MediaFormat.KEY_PRIORITY, 0)
+                        settings.setInteger(MediaFormat.KEY_OPERATING_RATE, rate.coerceAtMost(60))
+                        settings.setInteger(DecoderLatency.QCOM_LOW_LATENCY, 1)
+                    }
+                    if (input.selectPictureOrder(first.generation, useOrder)) {
+                        settings.setInteger(DecoderLatency.QCOM_PICTURE_ORDER, 1)
+                    }
+                    codec.configure(settings, target, null, 0)
+                    codec.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT)
+                    codec.start()
+                    return settings
+                } catch (e: Exception) {
+                    runCatching { codec.release() }
+                    throw e
+                }
+            }
+            val format = DecoderLatency.start(tune, { error ->
+                Log.w(TAG, "Hardware latency hints rejected; retrying original format", error)
+                codec = create()
+            }) { tuned ->
+                DecoderLatency.start(tuned && order, { error ->
+                    Log.w(TAG, "Decode order rejected; retrying with normal picture order", error)
+                    codec = create()
+                }) { useOrder -> configure(tuned, useOrder) }
+            }
+            candidate = codec
             createFailures = 0
             nextCreateAttempt = 0L
             val hardware = if (Build.VERSION.SDK_INT >= 29) runCatching { candidate.codecInfo.isHardwareAccelerated.toString() }.getOrDefault("unknown") else "unknown(api28)"
