@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -57,6 +58,25 @@ class WormholeService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var wakeLock: PowerManager.WakeLock? = null
+    private val mirrorWifi = MirrorWifiLock(
+        acquire = {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@MirrorWifiLock null
+            val wifi = applicationContext.getSystemService(WifiManager::class.java)
+                ?: return@MirrorWifiLock null
+            val lock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "$packageName:mirror")
+            lock.setReferenceCounted(false)
+            lock.acquire()
+            check(lock.isHeld) { "Wi-Fi lock was not acquired" }
+            // Android controls when the radio actually enters low-latency mode.
+            Log.i(TAG, "Low-latency Wi-Fi lock acquired")
+            val release: () -> Unit = {
+                lock.release()
+                Log.i(TAG, "Low-latency Wi-Fi lock released")
+            }
+            release
+        },
+        onFailure = { Log.w(TAG, "Low-latency Wi-Fi lock unavailable; continuing mirroring", it) }
+    )
 
     override fun onCreate() {
         super.onCreate()
@@ -81,6 +101,7 @@ class WormholeService : Service() {
 
         // Observe server state changes to update notification
         WormholeServer.isMirroring.onEach { mirroring ->
+            mirrorWifi.setMirroring(mirroring)
             val client = WormholeServer.clientName.value
             val text = if (mirroring) {
                 "Mirroring ${client ?: "client"}"
@@ -119,6 +140,7 @@ class WormholeService : Service() {
         Log.i(TAG, "Destroying WormholeService")
         isRunning = false
         serviceScope.cancel()
+        mirrorWifi.setMirroring(false)
         WormholeServer.onIncomingStreamBackgroundCallback = null
 
         runCatching {
