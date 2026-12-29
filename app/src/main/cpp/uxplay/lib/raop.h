@@ -95,6 +95,8 @@ struct raop_callbacks_s {
     void  (*audio_set_progress)(void *cls, uint32_t *start, uint32_t *curr, uint32_t *end);
     void  (*audio_get_format)(void *cls, unsigned char *ct, unsigned short *spf, bool *usingScreen, bool *isMedia, uint64_t *audioFormat);
     void  (*video_report_size)(void *cls, float *width_source, float *height_source, float *width, float *height);
+    /* Android port: borrowed type 0x05 payload, valid only during this call. */
+    void  (*video_report)(void *cls, const unsigned char *payload, uint32_t size);
     void  (*mirror_video_running)(void *cls, bool is_running);
     /* Android port: verified audio RTP thread lifetime (analogous to mirror_video_running);
      * lets an audio-only (Music / iTunes) session own the audio renderer state. */

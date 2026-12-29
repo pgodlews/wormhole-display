@@ -8,6 +8,7 @@ marked "Android JNI addition").
 | File | Change |
 |---|---|
 | `raop.c` / `raop.h` | `raop_get_pk_str` public-key getter; partial-initialization shutdown guard (no `httpd_stop(NULL)`). |
+| `raop.h` / `raop_rtp_mirror.c` | Optional `video_report` callback borrows the type `0x05` payload. Android checks the live debug switch before parsing selected sender rates. Without the callback the upstream reporting path is unchanged. |
 | `raop_rtp_mirror.c` | H.264/HEVC parameter-set bounds checks; clear previous prepend state before replacing configuration; validate AVCC length/header availability before reads; allocation cap; EOF/allocation/streaming-report cleanup; worker-join ownership (the mirror worker no longer stops/joins itself). |
 | `httpd.c` | Join a finished but unjoined worker before freeing it. |
 | `byteutils.c` | Alignment-safe (`memcpy`) packet field loads/stores. |

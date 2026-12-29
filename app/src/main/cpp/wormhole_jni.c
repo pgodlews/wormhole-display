@@ -13,6 +13,7 @@
 #include "logger.h"
 #include "alac_decoder.h"
 #include "dmap.h"
+#include "sender_report.h"
 
 #define TAG "Wormhole"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -24,7 +25,7 @@ static jobject g_listener;                          /* guarded by g_listener_loc
 static pthread_mutex_t g_listener_lock = PTHREAD_MUTEX_INITIALIZER;
 static jmethodID g_on_video_frame, g_on_audio_frame, g_on_audio_volume, g_on_audio_flush,
                  g_on_client_connected, g_on_client_disconnected,
-                 g_on_mirror_running, g_on_audio_running, g_on_stream_error,
+                 g_on_mirror_running, g_on_audio_running, g_on_stream_error, g_on_sender_report,
                  g_on_now_playing, g_on_cover_art, g_on_progress,
                  g_on_display_pin, g_on_client_paired, g_is_client_paired;
 /* java.lang.String(byte[], String charsetName): builds track text leniently from
@@ -35,7 +36,7 @@ static jstring g_utf8_charset;
 static raop_t *g_raop;                              /* guarded by g_lock */
 static dnssd_t *g_dnssd;                            /* guarded by g_lock */
 static bool g_allow_hevc;                           /* immutable while server workers run */
-static volatile bool g_diagnostics;                 /* "[diag]" lines; the dashboard's debug switch */
+static _Atomic bool g_diagnostics;                  /* "[diag]" lines; the dashboard's debug switch */
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_key_t g_tls_key;                     /* set on threads this shim attached */
 
@@ -447,6 +448,28 @@ static float cb_on_playlist_remove(void *cls) { return 0.0f; }
 /* Diagnostics, logged only while the debug switch is on. The sender announces a size with every parameter packet:
  * a change without a reconnect means it switched what it puts on this screen (for example from the mirrored phone
  * screen to a full-screen video). */
+static void cb_video_report(void *cls, const unsigned char *payload, uint32_t size) {
+    if (!g_diagnostics) return;
+    /* Reports normally arrive once per second. Rate-limit before parsing, per mirror thread. */
+    static _Thread_local int64_t next_report_ns;
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return;
+    int64_t ns = (int64_t) now.tv_sec * 1000000000LL + now.tv_nsec;
+    if (ns < next_report_ns) return;
+    next_report_ns = ns + 500000000LL;
+
+    sender_report_t report;
+    if (!read_sender_report(payload, size, &report) || !g_diagnostics) return;
+    JNIEnv *env = env_for_thread();
+    if (!env) return;
+    jobject listener = listener_snapshot(env);
+    if (!listener) return;
+    (*env)->CallVoidMethod(env, listener, g_on_sender_report, report.encoder, report.submitted,
+                           report.encoder_drop, report.queue_drop);
+    (*env)->DeleteLocalRef(env, listener);
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionDescribe(env); (*env)->ExceptionClear(env); }
+}
+
 static void cb_video_report_size(void *cls, float *width_source, float *height_source, float *width, float *height) {
     if (!g_diagnostics) return;
     LOGI("[diag] sender-size source=%.0fx%.0f encoded=%.0fx%.0f", *width_source, *height_source, *width, *height);
@@ -461,6 +484,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     jclass cls = (*env)->FindClass(env, "io/github/pgodlews/wormhole/NativeBridge$Listener");
     if (!cls) return JNI_ERR;
     g_on_video_frame = (*env)->GetMethodID(env, cls, "onVideoFrame", "([BJJJZ)V");
+    g_on_sender_report = (*env)->GetMethodID(env, cls, "onSenderReport", "(IIII)V");
     g_on_audio_frame = (*env)->GetMethodID(env, cls, "onAudioFrame", "([BJI)V");
     g_on_audio_volume = (*env)->GetMethodID(env, cls, "onAudioVolume", "(F)V");
     g_on_audio_flush = (*env)->GetMethodID(env, cls, "onAudioFlush", "()V");
@@ -477,7 +501,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     g_on_client_paired = (*env)->GetMethodID(env, cls, "onClientPaired",
                                              "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
     g_is_client_paired = (*env)->GetMethodID(env, cls, "isClientPaired", "(Ljava/lang/String;)Z");
-    if (!(g_on_video_frame && g_on_audio_frame && g_on_audio_volume && g_on_audio_flush
+    if (!(g_on_video_frame && g_on_sender_report && g_on_audio_frame && g_on_audio_volume && g_on_audio_flush
           && g_on_client_connected && g_on_client_disconnected
           && g_on_mirror_running && g_on_audio_running && g_on_stream_error
           && g_on_now_playing && g_on_cover_art && g_on_progress
@@ -540,6 +564,7 @@ JNIEXPORT jint Java_io_github_pgodlews_wormhole_NativeBridge_nativeStart(JNIEnv 
     callbacks.audio_get_format = cb_audio_get_format;
     callbacks.audio_running = cb_audio_running;
     callbacks.video_report_size = cb_video_report_size;
+    callbacks.video_report = cb_video_report;
     callbacks.mirror_video_running = cb_mirror_video_running;
     callbacks.report_client_request = cb_report_client_request;
     callbacks.display_pin = cb_display_pin;

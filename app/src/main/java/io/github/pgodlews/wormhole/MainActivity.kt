@@ -1711,6 +1711,15 @@ private fun TelemetryOverlay(
                 )
             }
 
+            snapshot.senderReport?.let { report ->
+                Text(
+                    text = "SENDER (fps)  ${report.formatted}",
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = Color(0xFF7DE2CE)
+                )
+            }
+
             // Audio row
             Row(
                 verticalAlignment = Alignment.CenterVertically,

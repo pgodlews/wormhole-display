@@ -110,7 +110,7 @@ object WormholeServer {
 
     var audioEnabled: Boolean = true
         private set
-    var debugOverlayEnabled: Boolean = false
+    @Volatile var debugOverlayEnabled: Boolean = false
         private set
     var hevcEnabled: Boolean = false
         private set
@@ -223,6 +223,7 @@ object WormholeServer {
         prefs.edit().putBoolean("debug_overlay_enabled", enabled).apply()
         renderer.diagnosticsEnabled = enabled
         setNativeDiagnostics(enabled)
+        if (!enabled) renderer.telemetry.onSenderReport(null)
         // Switched on during a session: the once-per-session lines would otherwise be missing from the capture.
         if (enabled && _isMirroring.value) Thread({ logSessionDiagnostics() }, "Wormhole diagnostics").start()
     }
@@ -495,6 +496,13 @@ object WormholeServer {
         override fun onVideoFrame(data: ByteArray, ingressNanos: Long, ntpLocalNanos: Long, ntpRemoteNanos: Long, hevc: Boolean) {
             sessionCodec = if (hevc) "H.265" else "H.264"
             if (callbacksEnabled.get()) renderer.onFrame(data, ingressNanos, ntpLocalNanos, ntpRemoteNanos, hevc)
+        }
+
+        override fun onSenderReport(encoder: Int, submitted: Int, encoderDrop: Int, queueDrop: Int) {
+            if (!callbacksEnabled.get() || !debugOverlayEnabled) return
+            val report = StreamTelemetry.SenderReport(encoder, submitted, encoderDrop, queueDrop)
+            renderer.telemetry.onSenderReport(report)
+            Log.i(TAG, "[diag] sender-report fps: ${report.formatted}")
         }
 
         override fun onAudioFrame(data: ByteArray, ntpTimestamp: Long, ct: Int) {

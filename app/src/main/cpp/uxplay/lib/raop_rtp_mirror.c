@@ -849,6 +849,11 @@ raop_rtp_mirror_thread(void *arg)
                 /* "old protocol" (used by AirMyPC), rest of 128-byte  packet is empty  */
                 break;
             case 0x05:
+                /* Android port: let the dashboard gate parsing and select metrics instead of dumping XML. */
+                if (raop_rtp_mirror->callbacks.video_report) {
+                    raop_rtp_mirror->callbacks.video_report(raop_rtp_mirror->callbacks.cls, payload, payload_size);
+                    break;
+                }
                 logger_log(raop_rtp_mirror->logger, LOGGER_DEBUG, "\nReceived video streaming performance info packet from client:"
                            " payload_size %d header %s ts_raw = %llu", payload_size, packet_description, ntp_timestamp_raw);
                 /* payloads with packet[4] = 0x05 have no timestamp, and carry video info from the client as a binary plist *

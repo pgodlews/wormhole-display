@@ -5,6 +5,16 @@ import java.util.Locale
 
 class StreamTelemetry(private val windowNanos: Long = 10_000_000_000L /* 10 seconds */) {
 
+    /** Rates from one sender report, independent of the receiver's rolling window. */
+    data class SenderReport(val encoder: Int, val submitted: Int, val encoderDrop: Int, val queueDrop: Int) {
+        val formatted = buildList {
+            if (encoder >= 0) add("encoder $encoder")
+            if (submitted >= 0) add("submit $submitted")
+            if (encoderDrop >= 0) add("encoder drop $encoderDrop")
+            if (queueDrop >= 0) add("queue drop $queueDrop")
+        }.joinToString(" · ")
+    }
+
     data class Snapshot(
         val fps: Float,
         val bytesPerSec: Long,
@@ -19,7 +29,8 @@ class StreamTelemetry(private val windowNanos: Long = 10_000_000_000L /* 10 seco
         val audioVolumePercent: Int,
         val audioVolumeDb: Float,
         val audioFramesPlayed: Long,
-        val audioBytesPerSec: Long
+        val audioBytesPerSec: Long,
+        val senderReport: SenderReport? = null
     ) {
         val bitrateMbps: Float
             get() = (bytesPerSec * 8f) / 1_000_000f
@@ -54,6 +65,14 @@ class StreamTelemetry(private val windowNanos: Long = 10_000_000_000L /* 10 seco
     private var currentWidth = 0
     private var currentHeight = 0
     private var codec = ""
+    private var senderReport: SenderReport? = null
+    private var senderReportAt = 0L
+
+    @Synchronized
+    fun onSenderReport(report: SenderReport?, now: Long = System.nanoTime()) {
+        senderReport = report
+        senderReportAt = now
+    }
 
     private var audioActive = false
     private var audioEnabled = true
@@ -127,6 +146,7 @@ class StreamTelemetry(private val windowNanos: Long = 10_000_000_000L /* 10 seco
         currentWidth = 0
         currentHeight = 0
         codec = ""
+        senderReport = null
         audioFramesPlayed = 0L
         audioActive = false
     }
@@ -168,7 +188,9 @@ class StreamTelemetry(private val windowNanos: Long = 10_000_000_000L /* 10 seco
             audioVolumePercent = audioVolumePercent,
             audioVolumeDb = audioVolumeDb,
             audioFramesPlayed = audioFramesPlayed,
-            audioBytesPerSec = audioBytesPerSec
+            audioBytesPerSec = audioBytesPerSec,
+            // Reports usually arrive once a second. Hide stale data during pauses.
+            senderReport = senderReport?.takeIf { now - senderReportAt < 3_000_000_000L }
         )
     }
 }

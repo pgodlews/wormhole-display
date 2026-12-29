@@ -93,10 +93,22 @@ To watch live: `adb logcat -v time Wormhole:V WormholeServer:V WormholeMark:V ux
 | `[diag] stream-config #N sps=` / `pps=` / `vps=` / `sei=` | when the sets are new | The raw units in hex, so anything the summary does not cover can be decoded later. |
 | `[diag] decoder-output` | when the decoder's output format changes | Size and the colour standard, range and transfer the decoder reports to the display. A Portal+ decoder attaches `hdr-static-info` to SDR streams too, so only a non-zero (hex) value means HDR metadata. |
 | `[diag] sender-video paused` / `resumed` | when signalled | The sender suspended or resumed the stream (for example a locked phone). |
+| `[diag] sender-report fps:` | typically once a second, if supplied | Same rates as the **SENDER (fps)** row. Missing fields are omitted; zero is a reported value. |
 | `WormholeMark` | `snap` / `mark` | Where in the log a screenshot or note belongs. |
 
 `decoder started:` (which decoder was chosen), `decoder format:` (the full `MediaFormat`) and the five-second
 video diagnostics report were already logged and are in `wormhole.txt` too.
+
+### Comparing sender and receiver rates
+
+Some senders include a streaming report (type `0x05`). **SENDER (fps)** shows `encoder` (`encoderCurrentFPS`),
+`submit` (`submitSurfaceFPS`), `encoder drop` (`encoderDropFPS`) and `queue drop` (`encoderQueueDropFPS`).
+Only these four integer rates are passed to the app. The row disappears after three seconds without a
+usable report. No row can simply mean the sender does not supply these fields.
+
+**VIDEO** counts frames the receiver released to the surface over a ten-second window. The sender's encoder
+rate can differ from the number of frames it actually sends. Compare trends over sustained motion; a difference
+alone does not establish packet loss. Sender queue drops and receiver `video_perf` overflows are separate.
 
 ### What the combinations mean
 

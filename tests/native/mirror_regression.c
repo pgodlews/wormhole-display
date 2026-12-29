@@ -18,6 +18,11 @@ plist_err_t plist_to_xml(plist_t p, char **out, uint32_t *length) { *out = strdu
 void plist_free(plist_t p) {}
 
 static atomic_int videos, exited, allow_exit, stopped;
+static atomic_int reports;
+static void report(void *cls, const unsigned char *payload, uint32_t size) {
+    assert(size == 3 && memcmp(payload, "fps", 3) == 0);
+    atomic_fetch_add(&reports, 1);
+}
 static bool test_hevc;
 static void video(void *cls, raop_ntp_t *n, video_decode_struct *d) { atomic_fetch_add(&videos, 1); }
 static int set_codec(void *cls, video_codec_t codec) { return codec == VIDEO_CODEC_H265 && !test_hevc ? -1 : 0; }
@@ -53,6 +58,7 @@ int main(void) {
         logger_t *log = logger_init(); logger_set_level(log, LOGGER_EMERG);
         raop_callbacks_t callbacks = {0};
         callbacks.video_process = video; callbacks.video_set_codec = set_codec;
+        callbacks.video_report = report;
         callbacks.mirror_video_running = running; callbacks.video_pause = noop;
         callbacks.video_reset = reset; callbacks.conn_reset = conn_reset_cb;
         unsigned char key[16] = {0}; const char *remote = "127.0.0.1";
@@ -63,6 +69,7 @@ int main(void) {
         int fd = socket(AF_INET, SOCK_STREAM, 0); assert(fd >= 0);
         struct sockaddr_in address = {.sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
         assert(connect(fd, (struct sockaddr *) &address, sizeof(address)) == 0);
+        packet(fd, 5, (const unsigned char *) "fps", 3);
         // Valid config followed by truncated replacement used to leave prepend=true with a freed SPS pointer.
         unsigned char config[13] = {1,0,0,0,0,0,0,1,0x67,1,0,1,0x68};
         unsigned char picture[8] = {0,0,0,2,0x65,0x80};
@@ -94,6 +101,7 @@ int main(void) {
         }
         shutdown(fd, SHUT_WR); // EOF must end the worker, not leak the socket and keep it alive.
         wait_for(&exited);
+        assert(atomic_load(&reports) == iteration + 1);
         pthread_t stopper;
         assert(pthread_create(&stopper, NULL, stop_worker, mirror) == 0);
         usleep(20000);

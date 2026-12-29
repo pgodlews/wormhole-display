@@ -4,6 +4,8 @@ object NativeBridge {
     interface Listener {
         /** ingressNanos is monotonic; core NTP nanoseconds are diagnostic metadata only. */
         fun onVideoFrame(data: ByteArray, ingressNanos: Long, ntpLocalNanos: Long, ntpRemoteNanos: Long, hevc: Boolean)
+        /** Optional sender rates from a mirroring report. Missing values are -1. */
+        fun onSenderReport(encoder: Int, submitted: Int, encoderDrop: Int, queueDrop: Int) {}
         fun onAudioFrame(data: ByteArray, ntpTimestamp: Long, ct: Int) {}
         fun onAudioVolume(volume: Float) {}
         fun onAudioFlush() {}

@@ -5,6 +5,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StreamTelemetryTest {
+    @Test fun `sender rates do not overwrite receiver measurements and missing fields stay absent`() {
+        val telemetry = StreamTelemetry()
+        val first = StreamTelemetry.SenderReport(30, 21, 0, 1)
+        telemetry.onSenderReport(first, now = 0)
+        val snapshot = telemetry.getSnapshot(now = 1)
+        assertEquals(0f, snapshot.fps, 0f)
+        assertEquals("encoder 30 · submit 21 · encoder drop 0 · queue drop 1", snapshot.senderReport?.formatted)
+        telemetry.onSenderReport(StreamTelemetry.SenderReport(1, -1, -1, -1), now = 2)
+        assertEquals("encoder 1", telemetry.getSnapshot(now = 3).senderReport?.formatted)
+    }
+
+    @Test fun `sender rates expire and clear on session reset or disabling diagnostics`() {
+        val telemetry = StreamTelemetry()
+        val report = StreamTelemetry.SenderReport(30, -1, -1, -1)
+        assertEquals(null, telemetry.getSnapshot(now = 0).senderReport)
+        telemetry.onSenderReport(report, now = 0)
+        assertEquals(report, telemetry.getSnapshot(now = 2_999_999_999L).senderReport)
+        assertEquals(null, telemetry.getSnapshot(now = 3_000_000_000L).senderReport)
+        telemetry.onSenderReport(report, now = 4_000_000_000L)
+        telemetry.reset()
+        assertEquals(null, telemetry.getSnapshot(now = 4_000_000_001L).senderReport)
+        telemetry.onSenderReport(report, now = 5_000_000_000L)
+        telemetry.onSenderReport(null, now = 5_000_000_001L)
+        assertEquals(null, telemetry.getSnapshot(now = 5_000_000_002L).senderReport)
+    }
 
     @Test
     fun `telemetry calculates exact FPS and byte rate within sliding window`() {

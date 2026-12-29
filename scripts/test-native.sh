@@ -20,6 +20,14 @@ fi
   -I"$repo_dir/app/src/main/cpp" \
   "$repo_dir/tests/native/dmap_test.c" "$repo_dir/app/src/main/cpp/dmap.c" -o "$test_dir/dmap-test"
 "$test_dir/dmap-test"
+if command -v pkg-config >/dev/null && pkg-config --atleast-version=2.3.0 libplist-2.0; then
+  "${CC:-clang}" -g -O1 -fsanitize="${SANITIZERS:-undefined}" -fno-omit-frame-pointer -fno-sanitize-recover=all \
+    -I"$repo_dir/app/src/main/cpp" "$repo_dir/tests/native/sender_report_test.c" \
+    $(pkg-config --cflags --libs libplist-2.0) -o "$test_dir/sender-report-test"
+  "$test_dir/sender-report-test"
+else
+  echo "Skipping binary sender report tests (requires pkg-config and libplist >= 2.3.0)"
+fi
 "${CC:-clang}" -g -O1 -fsanitize="${SANITIZERS:-undefined}" -fno-omit-frame-pointer -fno-sanitize-recover=all \
   -I"$ux" \
   "$repo_dir/tests/native/mirror_buffer_test.c" -o "$test_dir/mirror-buffer-test"
