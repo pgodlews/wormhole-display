@@ -55,6 +55,16 @@ class WormholeService : Service() {
         }
     }
 
+    private val mirrorSession = MirrorSession { openMirrorSession(this) }
+
+    private fun updateMirrorSession(mirroring: Boolean) {
+        try {
+            mirrorSession.update(mirroring)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not update mirror media session", e)
+        }
+    }
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -82,6 +92,7 @@ class WormholeService : Service() {
         // Observe server state changes to update notification
         WormholeServer.isMirroring.onEach { mirroring ->
             val client = WormholeServer.clientName.value
+            updateMirrorSession(mirroring)
             val text = if (mirroring) {
                 "Mirroring ${client ?: "client"}"
             } else {
@@ -120,6 +131,7 @@ class WormholeService : Service() {
         isRunning = false
         serviceScope.cancel()
         WormholeServer.onIncomingStreamBackgroundCallback = null
+        updateMirrorSession(false)
 
         runCatching {
             if (wakeLock?.isHeld == true) {

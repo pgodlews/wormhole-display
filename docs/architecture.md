@@ -37,6 +37,12 @@ renderers with `MediaCodec` + `SurfaceView` for video and `AudioTrack` for audio
   surface), and `ScreenOrientation` (portrait/landscape/auto management with sensor
   handling).
 
+During video mirroring, `WormholeService` exposes an Android `MediaSession` in
+the playing state with the fixed title `Wormhole Display: Screen Mirroring`.
+This lets the system and authorized media listeners distinguish a live mirror
+from an idle receiver. The session carries no sender details or transport
+actions, requests no audio focus and ends when mirroring or the service stops.
+
 Changes to the vendored core are listed in [uxplay-patches.md](uxplay-patches.md).
 
 ## System overview
