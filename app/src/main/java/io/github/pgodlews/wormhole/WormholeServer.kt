@@ -233,12 +233,6 @@ object WormholeServer {
             .onFailure { Log.w(TAG, "could not switch native diagnostics", it) }
     }
 
-    val fastHardware: Boolean get() = prefs.getBoolean("fast_hardware", false)
-
-    fun setFastHardware(enabled: Boolean) {
-        prefs.edit().putBoolean("fast_hardware", enabled).apply()
-    }
-
     fun setHevcEnabled(enabled: Boolean) {
         if (hevcEnabled == enabled) return
         hevcEnabled = enabled
@@ -602,7 +596,7 @@ object WormholeServer {
                 sessionResolution = ""
                 sessionCodec = ""
                 dismissOrientationNotice()
-                renderer.beginSession(if (fastHardware) _displayInfo.value.refreshRate else 0)
+                renderer.beginSession(_displayInfo.value.refreshRate)
                 audioRenderer.beginSession()
                 // Off this thread: it delivers the stream, and enumerating decoders can take a while.
                 if (debugOverlayEnabled) Thread({ logSessionDiagnostics() }, "Wormhole diagnostics").start()
@@ -665,7 +659,7 @@ object WormholeServer {
             Log.i(TAG, "$prefix session-start app=$version device=${android.os.Build.MANUFACTURER} " +
                 "${android.os.Build.MODEL} (${android.os.Build.DEVICE}) sdk=${android.os.Build.VERSION.SDK_INT} " +
                 "client=${_clientName.value} advertised=${advertised.width}x${advertised.height}@${advertised.refreshRate} " +
-                "portrait=${_isPortrait.value} hevcSetting=$hevcEnabled fastHardware=$fastHardware hevcDecoder=${renderer.hevcDecoder?.name}")
+                "portrait=${_isPortrait.value} hevcSetting=$hevcEnabled hevcDecoder=${renderer.hevcDecoder?.name}")
             @Suppress("DEPRECATION")
             val display = (appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.defaultDisplay
             if (display != null) {

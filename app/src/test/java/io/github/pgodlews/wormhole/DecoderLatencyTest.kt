@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DecoderLatencyTest {
-    @Test fun `only opted in Portal hardware gets hints`() {
+    @Test fun `only supported Qualcomm decoders with a valid display rate get hints`() {
         assertFalse(DecoderLatency.eligible(0, "OMX.qcom.video.decoder.avc"))
         assertFalse(DecoderLatency.eligible(60, "c2.android.avc.decoder"))
         assertTrue(DecoderLatency.eligible(60, "OMX.qcom.video.decoder.avc"))

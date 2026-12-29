@@ -69,7 +69,7 @@ class VideoRenderer(
 
     @Volatile private var hardwareRate = 0
 
-    fun beginSession(hardwareRate: Int = 0) = synchronized(stateLock) {
+    fun beginSession(hardwareRate: Int) = synchronized(stateLock) {
         if (!closed) {
             session++
             this.hardwareRate = hardwareRate
@@ -222,7 +222,7 @@ class VideoRenderer(
             fun create() = if (support != null) MediaCodec.createByCodecName(support.name)
                            else MediaCodec.createDecoderByType(frameCodec.mime)
             var codec = create()
-            val tune = rate > 0 && DecoderLatency.eligible(rate, codec.name)
+            val tune = DecoderLatency.eligible(rate, codec.name)
             val format = DecoderLatency.start(tune, { error ->
                 Log.w(TAG, "Hardware latency hints rejected; retrying original format", error)
                 codec = create()
