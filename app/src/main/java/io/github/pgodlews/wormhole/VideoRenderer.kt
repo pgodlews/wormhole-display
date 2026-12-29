@@ -29,6 +29,8 @@ class VideoRenderer(
     private val stateLock = Any()
     private var surface: Surface? = null
     private var active = false
+    @Volatile internal var desktopMode = false
+    private var wakePending = false
     private var closed = false
     private var sessionHevc = false
     private var session = 0L
@@ -108,6 +110,19 @@ class VideoRenderer(
             // Includes JNI allocation/copy, listener dispatch and queue bookkeeping;
             // excludes the few JNI cleanup instructions after Kotlin returns.
             diagnostics.received(data.size, ingressNanos, ntpLocalNanos, ntpRemoteNanos, System.nanoTime())
+            if (desktopMode && !wakePending && surface != null && input.peek() != null) {
+                // Coalesce bursts. Codec work stays on the existing worker; the periodic tick
+                // still drains late output and retries input pressure if no more frames arrive.
+                wakePending = true
+                val expected = session
+                worker.execute {
+                    val needed = synchronized(stateLock) {
+                        wakePending = false
+                        active && !closed && session == expected && desktopMode && input.peek() != null
+                    }
+                    if (needed) tick()
+                }
+            }
         }
     }
 
@@ -149,7 +164,7 @@ class VideoRenderer(
         val target = snapshot.surface ?: return
         if (!snapshot.active || !target.isValid) return
         try {
-            decoderPump.tick(generation, ready = ::dueForDecode) {
+            decoderPump.tick(generation, desktopMode = desktopMode, ready = ::dueForDecode) {
                 if (now >= nextCreateAttempt) createDecoder(target, snapshot.diagnostics) else null
             }
             if (input.stalled(now, STALL_TIMEOUT_NANOS)) requestReconnect(snapshot.session)

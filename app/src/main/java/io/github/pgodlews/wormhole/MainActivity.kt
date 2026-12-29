@@ -196,6 +196,7 @@ class MainActivity : ComponentActivity() {
             var hevcEnabled by remember { mutableStateOf(WormholeServer.hevcEnabled) }
             var pinRequired by remember { mutableStateOf(WormholeServer.pinRequired) }
             var runInBackground by remember { mutableStateOf(WormholeServer.runInBackground) }
+            var desktopMode by remember { mutableStateOf(WormholeServer.desktopMode) }
             var startOnBoot by remember { mutableStateOf(WormholeServer.startOnBoot) }
             var serviceName by remember { mutableStateOf(WormholeServer.identity.serviceName) }
 
@@ -286,6 +287,11 @@ class MainActivity : ComponentActivity() {
                             pairedClientCount = pairedClientCount,
                             onForgetPairedClients = { WormholeServer.forgetPairedClients() },
                             runInBackground = runInBackground,
+                            desktopMode = desktopMode,
+                            onDesktopModeChanged = { enabled ->
+                                desktopMode = enabled
+                                WormholeServer.setDesktopMode(enabled)
+                            },
                             onRunInBackgroundChanged = { enabled ->
                                 runInBackground = enabled
                                 WormholeServer.setRunInBackground(enabled)
@@ -459,6 +465,8 @@ private fun DashboardScreen(
     pairedClientCount: Int,
     onForgetPairedClients: () -> Unit,
     runInBackground: Boolean,
+    desktopMode: Boolean,
+    onDesktopModeChanged: (Boolean) -> Unit,
     onRunInBackgroundChanged: (Boolean) -> Unit,
     startOnBoot: Boolean,
     onStartOnBootChanged: (Boolean) -> Unit,
@@ -744,6 +752,46 @@ private fun DashboardScreen(
                         }
                         Switch(
                             checked = debugOverlayEnabled,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color(0xFF09121E),
+                                checkedTrackColor = Color(0xFF7DE2CE),
+                                uncheckedThumbColor = Color(0xFF94A3B8),
+                                uncheckedTrackColor = Color(0xFF1B2B3E)
+                            ),
+                            modifier = if (isTvOrCompact) Modifier.scale(0.8f) else Modifier
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(dividerSpacing))
+                    HorizontalDivider(color = Color(0xFF1F3146), thickness = 0.5.dp)
+                    Spacer(modifier = Modifier.height(dividerSpacing))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .tvFocusable(onClick = { onDesktopModeChanged(!desktopMode) })
+                            .padding(
+                                horizontal = if (isTvOrCompact) 8.dp else 10.dp,
+                                vertical = if (isTvOrCompact) 1.dp else 6.dp
+                            ),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Low-latency desktop (Experimental)",
+                                fontSize = if (isTvOrCompact) 12.sp else 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFE2E8F0)
+                            )
+                            Text(
+                                text = "Process incoming frames sooner during bursts. May increase CPU use.",
+                                fontSize = if (isTvOrCompact) 10.sp else 12.sp,
+                                color = Color(0xFF94A3B8)
+                            )
+                        }
+                        Switch(
+                            checked = desktopMode,
                             onCheckedChange = null,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color(0xFF09121E),

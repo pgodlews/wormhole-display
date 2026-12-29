@@ -9,6 +9,7 @@ class DecoderPumpTest {
     private val first = byteArrayOf(0,0,1,7,42,0,0,1,8,42,0,0,1,5,42)
     private class FakeDecoder : DecoderPump.Decoder {
         var inputAvailable = true
+        var afterSubmit: () -> Unit = {}
         var outputAvailable = false
         var displayed = 0
         var closed = false
@@ -19,9 +20,68 @@ class DecoderPumpTest {
         override fun submit(frame: VideoFrameQueue.Frame): Boolean {
             if (!inputAvailable) return false
             submitted.add(frame)
+            afterSubmit()
             return true
         }
         override fun close() { closed = true }
+    }
+
+    private fun burst(size: Int) {
+        queue.offer(first, 0)
+        for (i in 1 until size) queue.offer(byteArrayOf(0, 0, 1, 1, 42), i.toLong())
+    }
+
+    @Test fun `desktop processes four ready pictures per pass while default processes one`() {
+        val codec = FakeDecoder()
+        burst(8)
+        assertTrue(pump.tick { codec })
+        assertEquals(1, codec.submitted.size)
+        assertTrue(pump.tick(desktopMode = true) { codec })
+        assertEquals(5, codec.submitted.size)
+        assertTrue(pump.tick(desktopMode = true) { codec })
+        assertEquals((0L..7L).toList(), codec.submitted.map { it.receivedNanos })
+        assertNull(queue.peek())
+    }
+
+    @Test fun `desktop rechecks the presentation deadline for each frame`() {
+        val codec = FakeDecoder()
+        burst(4)
+        assertTrue(pump.tick(desktopMode = true, ready = { it.receivedNanos < 2 }) { codec })
+        assertEquals(2, codec.submitted.size)
+        assertEquals(2L, queue.peek()!!.receivedNanos)
+    }
+
+    @Test fun `desktop keeps the first blocked picture and drains delayed output`() {
+        val codec = FakeDecoder()
+        codec.afterSubmit = { codec.inputAvailable = false }
+        burst(3)
+        assertTrue(pump.tick(desktopMode = true) { codec })
+        val blocked = queue.peek()
+        codec.outputAvailable = true
+        assertFalse(pump.tick(desktopMode = true) { codec })
+        assertEquals(1, codec.displayed)
+        assertSame(blocked, queue.peek())
+        codec.inputAvailable = true
+        assertTrue(pump.tick(desktopMode = true) { codec })
+        assertSame(blocked, codec.submitted.last())
+    }
+
+    @Test fun `desktop stops the batch when the queue generation changes`() {
+        val codec = FakeDecoder()
+        burst(4)
+        codec.afterSubmit = {
+            queue.reset()
+            queue.offer(first, 100)
+            codec.outputAvailable = true
+        }
+        assertTrue(pump.tick(desktopMode = true) { codec })
+        assertEquals(1, codec.submitted.size)
+        assertEquals(0, codec.displayed)
+        assertEquals(100L, queue.peek()!!.receivedNanos)
+        val next = FakeDecoder()
+        assertTrue(pump.tick(desktopMode = true) { next })
+        assertTrue(codec.closed)
+        assertEquals(100L, next.submitted.single().receivedNanos)
     }
 
     @Test fun `late decoded output is released without another network frame`() {

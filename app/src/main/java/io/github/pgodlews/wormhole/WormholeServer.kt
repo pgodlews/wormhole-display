@@ -192,6 +192,7 @@ object WormholeServer {
 
         audioRenderer.audioEnabled = audioEnabled
         renderer.diagnosticsEnabled = debugOverlayEnabled
+        renderer.desktopMode = prefs.getBoolean("desktop_mode", false)
 
         val autoSupported = WormholeIdentity.hasOrientationSensor(appContext)
         val defaultOrientation = ScreenOrientation.LANDSCAPE
@@ -254,6 +255,13 @@ object WormholeServer {
     fun forgetPairedClients() {
         pairedClients.clear()
         _pairedClientCount.value = 0
+    }
+
+    val desktopMode: Boolean get() = renderer.desktopMode
+
+    fun setDesktopMode(enabled: Boolean) {
+        renderer.desktopMode = enabled
+        prefs.edit().putBoolean("desktop_mode", enabled).apply()
     }
 
     fun setRunInBackground(enabled: Boolean) {
@@ -659,7 +667,8 @@ object WormholeServer {
             Log.i(TAG, "$prefix session-start app=$version device=${android.os.Build.MANUFACTURER} " +
                 "${android.os.Build.MODEL} (${android.os.Build.DEVICE}) sdk=${android.os.Build.VERSION.SDK_INT} " +
                 "client=${_clientName.value} advertised=${advertised.width}x${advertised.height}@${advertised.refreshRate} " +
-                "portrait=${_isPortrait.value} hevcSetting=$hevcEnabled hevcDecoder=${renderer.hevcDecoder?.name}")
+                "portrait=${_isPortrait.value} hevcSetting=$hevcEnabled hevcDecoder=${renderer.hevcDecoder?.name} " +
+                "desktopMode=$desktopMode")
             @Suppress("DEPRECATION")
             val display = (appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.defaultDisplay
             if (display != null) {

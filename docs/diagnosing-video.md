@@ -80,6 +80,20 @@ grep -E "[VDIWEF] (Wormhole|WormholeServer|WormholeMark|uxplay) *:|AndroidRuntim
 
 To watch live: `adb logcat -v time Wormhole:V WormholeServer:V WormholeMark:V uxplay:V '*:S'`.
 
+## Comparing desktop latency
+
+**Low-latency desktop (Experimental)** under Controls & Playback is off by default and remembered across
+restarts. It wakes the decoder worker on input and lets it submit up to four ready frames per pass instead
+of one. It keeps the existing audio timing, frame order and decoder selection. Extra wakeups may cost CPU.
+The setting applies to any mirroring sender, including extended displays.
+
+Compare two sessions with the same sender, resolution, codec, sound and window movement. Enable diagnostics
+and check `desktopMode` in `[diag] session-start`. After warm-up, compare `queueToSubmitUs` and
+`ingressToReleaseUs` in `video_perf` (sample count, median, 95th percentile; times in microseconds).
+Check `submitToOutputUs`, input retries, overflows and audio underruns too: a shorter queue can move
+waiting into the decoder. Release to the surface does not measure physical display time or mouse-to-screen
+latency. If the decoder is already saturated, this setting may not help.
+
 ## Reading the lines
 
 | Line | Logged | Meaning |
