@@ -110,7 +110,7 @@ video diagnostics report were already logged and are in `wormhole.txt` too.
 
 ## Qualcomm hardware decoding
 
-For horizontal lines or lag when mirroring, try **Low-latency hardware decoding (Experimental)**
+For horizontal lines or lag when mirroring, try **Low-latency hardware decoding**
 and reconnect. This setting defaults to off. It targets `OMX.qcom.video.decoder.avc` and
 `OMX.qcom.video.decoder.hevc` only. It requests real-time priority, an operating rate up to
 60 fps and Qualcomm low-latency mode. H.264 also uses the initial stream dimensions when

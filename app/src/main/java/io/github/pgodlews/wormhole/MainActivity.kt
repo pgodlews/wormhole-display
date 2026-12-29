@@ -724,7 +724,7 @@ private fun DashboardScreen(
                         hevcEnabled, onHevcEnabledChanged
                     )
                     VideoOption(
-                        "Low-latency hardware decoding (Experimental)",
+                        "Low-latency hardware decoding",
                         "Request faster Qualcomm OMX decoding. May increase power use. Reconnect after changing.",
                         fastHardware, onFastHardwareChanged
                     )
