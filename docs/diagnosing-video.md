@@ -11,6 +11,20 @@ the dashboard, the same switch that shows the on-screen stats overlay. With it o
 stream's parameter sets and writes none of these lines, in release and debug builds alike. The switch is remembered
 across restarts, so turn it off again when you are done.
 
+## Frame delivery timing
+
+`[diag] arrival` compares the spacing between successive sender timestamps
+(`senderSpacingUs`) with the spacing at the receiver's native callback
+(`arrivalSpacingUs`). `arrivalJitterUs` is the absolute difference between
+those intervals for each pair. Each field is `count,median,p95` in microseconds
+over the last 512 valid pairs. For example, two pictures timestamped 16 ms apart
+that arrive 3 ms apart contribute 13 ms of variation.
+
+`excluded` counts pairs skipped since sampling began: missing or non-increasing
+sender timestamps, backwards receiver time, or either gap over 200 ms. The next
+pair starts from the latest frame. These measurements include variation in sender
+delivery and processing before the callback. They cannot isolate Wi-Fi latency.
+
 ## Capturing a session
 
 You need the device on USB with `adb devices` listing it, and the sender on the same Wi-Fi. Any build that has this

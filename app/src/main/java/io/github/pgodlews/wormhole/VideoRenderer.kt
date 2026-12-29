@@ -34,6 +34,7 @@ class VideoRenderer(
     private var session = 0L
     private var diagnostics = VideoDiagnostics(session)
     private val streamConfig = StreamConfigInspector()
+    private var arrivalTiming: ArrivalTiming? = null
     /** Diagnostic logging (the `[diag]` lines); follows the dashboard's debug switch. */
     var diagnosticsEnabled: Boolean
         get() = streamConfig.enabled
@@ -75,6 +76,7 @@ class VideoRenderer(
             input.reset()
             input.resetStatistics()
             diagnostics = VideoDiagnostics(session)
+            arrivalTiming = null
             streamConfig.reset()
             telemetry.reset()
             sync?.resetVideo()
@@ -108,6 +110,12 @@ class VideoRenderer(
             // Includes JNI allocation/copy, listener dispatch and queue bookkeeping;
             // excludes the few JNI cleanup instructions after Kotlin returns.
             diagnostics.received(data.size, ingressNanos, ntpLocalNanos, ntpRemoteNanos, System.nanoTime())
+            if (diagnosticsEnabled) {
+                val timing = arrivalTiming ?: ArrivalTiming().also { arrivalTiming = it }
+                timing.received(ingressNanos, ntpRemoteNanos)
+            } else {
+                arrivalTiming = null
+            }
         }
     }
 
@@ -206,7 +214,14 @@ class VideoRenderer(
     private fun logDiagnostics(reason: String) {
         val now = System.nanoTime()
         val report = diagnostics.captureReport(now, input.stats(now), reason)
-        worker.execute { Log.i(TAG, report.format()) }
+        val timing = if (diagnosticsEnabled) arrivalTiming?.snapshot() else null
+        val id = session
+        worker.execute {
+            Log.i(TAG, report.format())
+            if (timing != null && diagnosticsEnabled) {
+                Log.i(TAG, "${StreamConfigInspector.PREFIX} arrival session=$id ${timing.format()}")
+            }
+        }
     }
 
     private fun createDecoder(target: Surface, measurements: VideoDiagnostics): DecoderPump.Decoder? {
