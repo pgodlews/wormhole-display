@@ -225,7 +225,7 @@ class VideoRenderer(
             var codec = create()
             val tune = DecoderLatency.eligible(rate, codec.name)
             val size = if (tune && support == null) StreamConfigInspector.initialAvcSize(first.bytes) else null
-            val order = first.decodeOrder && size != null && codec.name == "OMX.qcom.video.decoder.avc"
+            val order = first.decodeOrder && DecoderLatency.supportsOrder(codec.name, frameCodec, size)
             fun configure(tuned: Boolean, useOrder: Boolean): MediaFormat {
                 try {
                     val settings = MediaFormat.createVideoFormat(frameCodec.mime,
@@ -235,7 +235,9 @@ class VideoRenderer(
                         settings.setInteger(MediaFormat.KEY_PRIORITY, 0)
                         settings.setInteger(MediaFormat.KEY_OPERATING_RATE, rate.coerceAtMost(60))
                         settings.setInteger(DecoderLatency.QCOM_LOW_LATENCY, 1)
-                        if (useOrder) settings.setInteger(DecoderLatency.QCOM_PICTURE_ORDER, 1)
+                    }
+                    if (input.selectPictureOrder(first.generation, useOrder)) {
+                        settings.setInteger(DecoderLatency.QCOM_PICTURE_ORDER, 1)
                     }
                     codec.configure(settings, target, null, 0)
                     codec.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT)

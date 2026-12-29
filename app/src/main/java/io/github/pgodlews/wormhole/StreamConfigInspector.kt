@@ -203,6 +203,64 @@ internal class StreamConfigInspector {
             }
         }.getOrDefault(false)
 
+        // H.265 7.3.2: accept only single-layer progressive Main/Main10 with one
+        // temporal sublayer and parameter set IDs 0. Both VPS and SPS must agree
+        // on zero reorder pictures. No inference from the absence of B slices.
+        fun hevcOrderHeader(data: ByteArray, header: Int, end: Int): Boolean = try {
+            require(end - header in 4..4096 && data[header + 1].toInt() == 1)
+            val type = data[header].toInt()
+            val r = BitReader(data.copyOfRange(header, end), 2)
+            when (type) {
+                0x44 -> { // PPS: IDs, dependent slices, output flag, extra slice header bits
+                    require(r.ue() == 0 && r.ue() == 0 && !r.flag())
+                    r.skip(1)
+                    r.bits(3) == 0
+                }
+                0x40, 0x42 -> {
+                    val vps = type == 0x40
+                    require(r.bits(4) == 0)
+                    if (vps) {
+                        r.skip(2)
+                        require(r.bits(6) == 0)
+                    }
+                    require(r.bits(3) == 0 && r.flag())
+                    if (vps) require(r.bits(16) == 0xffff)
+                    // profile_tier_level with maxNumSubLayersMinus1 == 0
+                    require(r.bits(2) == 0)
+                    r.skip(1)
+                    require(r.bits(5) in 1..2)
+                    r.skip(32)
+                    require(r.flag() && !r.flag())
+                    r.skip(46 + 8)
+                    if (!vps) {
+                        require(r.ue() == 0 && r.ue() == 1) // SPS id, 4:2:0
+                        require(r.ue() in 1..8192 && r.ue() in 1..8192)
+                        if (r.flag()) repeat(4) { r.ue() }
+                        val depth = r.ue()
+                        require((depth == 0 || depth == 2) && r.ue() == depth && r.ue() <= 12)
+                    }
+                    r.skip(1) // ordering_info_present: either value signals layer 0
+                    require(r.ue() <= 15 && r.ue() == 0)
+                    r.ue() // max_latency_increase_plus1
+                    r.skip(if (vps) 10 else 12) // require fields beyond the ordering limits
+                    true
+                }
+                else -> false
+            }
+        } catch (_: RuntimeException) { false }
+
+        // With PPS 0 and no extra header bits, the first slice's type follows
+        // slice_pic_parameter_set_id directly. Leave multi-slice and open GOPs alone.
+        fun hevcOrderSlice(data: ByteArray, header: Int, end: Int): Boolean {
+            if (end - header < 4 || data[header + 1].toInt() != 1) return false
+            val bits = data[header + 2].toInt() and 0xff
+            return when (data[header].toInt()) {
+                0x26, 0x28 -> bits and 0xbc == 0xac // IDR: first slice, either no_output flag, PPS 0, I
+                0x00, 0x02 -> bits and 0xf8 == 0xd0 || bits and 0xf8 == 0xd8 // TRAIL, P or I
+                else -> false
+            }
+        }
+
         // The queue prepends the saved SPS to the first AVC picture. Bound parsing to
         // the first unit even if the rest of the picture is several megabytes long.
         fun initialAvcSize(data: ByteArray): Pair<Int, Int>? {

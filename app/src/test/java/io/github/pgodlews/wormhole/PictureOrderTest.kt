@@ -45,6 +45,7 @@ class PictureOrderTest {
     @Test fun `changed SPS switches generation at next keyframe`() {
         queue.offer(key(mac), 0)
         val old = queue.currentGeneration()
+        assertTrue(queue.selectPictureOrder(old, true))
         queue.offer(key(reordered), 1)
         assertTrue(queue.currentGeneration() > old)
         assertFalse(queue.peek()!!.decodeOrder)
@@ -54,6 +55,7 @@ class PictureOrderTest {
     @Test fun `unexpected B slice blocks the rest of the prediction chain`() {
         queue.offer(key(mac), 0)
         val old = queue.currentGeneration()
+        assertTrue(queue.selectPictureOrder(old, true))
         queue.offer(bytes("00000141e000000101a8"), 1)
         assertTrue(queue.currentGeneration() > old)
         assertNull(queue.peek())

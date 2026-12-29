@@ -116,10 +116,16 @@ rate, and Qualcomm low-latency mode. H.264 also uses the initial stream dimensio
 available. The decoder may ignore hints or draw more power. If startup fails, the receiver
 retries with its original configuration. Other decoders keep their existing settings.
 
-For progressive H.264 streams explicitly signaling zero reorder frames, the receiver also
-requests `vendor.qti-ext-dec-picture-order.enable=1`. It checks for I/P slices and starts
-again at a keyframe with normal ordering if the stream becomes incompatible. If startup
-rejects picture order, it retries without that hint before dropping the other latency hints.
+The receiver requests `vendor.qti-ext-dec-picture-order.enable=1` only when the stream
+signals zero reordering. For H.264 it checks the progressive sequence header and I/P
+slices. For HEVC it requires both VPS and SPS limits to be zero and accepts a conservative
+subset of progressive Main/Main10: one layer, one temporal sublayer, parameter set IDs 0,
+and single-slice IDR or TRAIL I/P pictures. The H.265 setting still controls negotiation.
+
+If the decoder rejects picture order at startup, the receiver retries without that hint
+before dropping the other latency hints. If a running decode-order stream becomes
+incompatible, the receiver waits for a random access picture to restart in normal order.
+This can briefly interrupt playback or require a reconnect if no keyframe arrives.
 
 Check `decoder started` for the requested format and `decoder format` for the reported output.
 Compare `submitToOutputUs` and `ingressToReleaseUs` in `video_perf` with similar screen motion
