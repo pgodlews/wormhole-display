@@ -108,6 +108,13 @@ video diagnostics report were already logged and are in `wormhole.txt` too.
 | `range=full` but `decoder-output` says `color-range=2(limited)` (or the reverse) | either | Range mismatch between the stream and the decoder. |
 | `changed` with a new `size=` and a new `sender-size` when the phone stops showing the video | – | The sender switched this screen from mirroring the phone to showing the video alone. |
 
+## Install fails
+
+`INSTALL_FAILED_UPDATE_INCOMPATIBLE` means the installed app was signed with a different key (a release APK from
+GitHub, or a debug build from another machine). `adb uninstall io.github.pgodlews.wormhole` first. That resets the
+receiver's identity and the "Display over other apps" permission, so grant it again from the dashboard's *Auto-open
+on connect* row and pick the Portal again on the sender.
+
 ## Video decoder callbacks
 
 Check `decoder started` for `async=true` (MediaCodec callbacks) or `async=false`
@@ -119,10 +126,3 @@ In callback mode `video_perf` counts periods when a frame waited for an input
 buffer (`bufferWaits`) and reports their duration (`bufferWaitUs`: sample count,
 median and p95 in microseconds). These waits overlap `queueToSubmitUs`. Zero
 `inputRetries` can still mean the decoder ran out of available input buffers.
-
-## Install fails
-
-`INSTALL_FAILED_UPDATE_INCOMPATIBLE` means the installed app was signed with a different key (a release APK from
-GitHub, or a debug build from another machine). `adb uninstall io.github.pgodlews.wormhole` first. That resets the
-receiver's identity and the "Display over other apps" permission, so grant it again from the dashboard's *Auto-open
-on connect* row and pick the Portal again on the sender.
