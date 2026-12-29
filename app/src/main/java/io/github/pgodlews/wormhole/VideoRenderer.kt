@@ -67,9 +67,12 @@ class VideoRenderer(
         }
     }
 
-    fun beginSession() = synchronized(stateLock) {
+    @Volatile private var hardwareRate = 0
+
+    fun beginSession(hardwareRate: Int = 0) = synchronized(stateLock) {
         if (!closed) {
             session++
+            this.hardwareRate = hardwareRate
             active = true
             sessionHevc = false
             input.reset()
@@ -212,14 +215,38 @@ class VideoRenderer(
     private fun createDecoder(target: Surface, measurements: VideoDiagnostics): DecoderPump.Decoder? {
         var candidate: MediaCodec? = null
         return try {
-            val frameCodec = input.peek()?.codec ?: return null
+            val first = input.peek() ?: return null
+            val frameCodec = first.codec
+            val rate = hardwareRate
             val support = if (frameCodec == VideoCodec.HEVC) checkNotNull(hevcDecoder) { "HEVC was not enabled" } else null
-            candidate = if (support != null) MediaCodec.createByCodecName(support.name)
-                        else MediaCodec.createDecoderByType(frameCodec.mime)
-            val format = MediaFormat.createVideoFormat(frameCodec.mime, support?.width ?: 1920, support?.height ?: 1080)
-            candidate.configure(format, target, null, 0)
-            candidate.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT)
-            candidate.start()
+            fun create() = if (support != null) MediaCodec.createByCodecName(support.name)
+                           else MediaCodec.createDecoderByType(frameCodec.mime)
+            var codec = create()
+            val tune = rate > 0 && DecoderLatency.eligible(rate, codec.name)
+            val format = DecoderLatency.start(tune, { error ->
+                Log.w(TAG, "Hardware latency hints rejected; retrying original format", error)
+                codec = create()
+            }) { tuned ->
+                try {
+                    val size = if (tuned && support == null) StreamConfigInspector.initialAvcSize(first.bytes) else null
+                    val settings = MediaFormat.createVideoFormat(frameCodec.mime,
+                        size?.first ?: support?.width ?: 1920, size?.second ?: support?.height ?: 1080)
+                    if (tuned) {
+                        settings.setInteger(MediaFormat.KEY_PRIORITY, 0)
+                        settings.setInteger(MediaFormat.KEY_OPERATING_RATE, rate.coerceAtMost(60))
+                        // Best effort on Android 10. Leave picture reordering to the decoder.
+                        settings.setInteger(DecoderLatency.QCOM_LOW_LATENCY, 1)
+                    }
+                    codec.configure(settings, target, null, 0)
+                    codec.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT)
+                    codec.start()
+                    settings
+                } catch (e: Exception) {
+                    runCatching { codec.release() }
+                    throw e
+                }
+            }
+            candidate = codec
             createFailures = 0
             nextCreateAttempt = 0L
             val hardware = if (Build.VERSION.SDK_INT >= 29) runCatching { candidate.codecInfo.isHardwareAccelerated.toString() }.getOrDefault("unknown") else "unknown(api28)"

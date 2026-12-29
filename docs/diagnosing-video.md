@@ -108,6 +108,19 @@ video diagnostics report were already logged and are in `wormhole.txt` too.
 | `range=full` but `decoder-output` says `color-range=2(limited)` (or the reverse) | either | Range mismatch between the stream and the decoder. |
 | `changed` with a new `size=` and a new `sender-size` when the phone stops showing the video | – | The sender switched this screen from mirroring the phone to showing the video alone. |
 
+## Qualcomm hardware decoding
+
+For horizontal lines or lag when mirroring, try **Low-latency hardware decoding (Experimental)**
+and reconnect. This setting defaults to off. It targets `OMX.qcom.video.decoder.avc` and
+`OMX.qcom.video.decoder.hevc` only. It requests real-time priority, an operating rate up to
+60 fps and Qualcomm low-latency mode. H.264 also uses the initial stream dimensions when
+available. The decoder may ignore hints or draw more power. If startup fails, the receiver
+retries with its original configuration. Turn the setting off and reconnect if playback worsens.
+
+Check `decoder started` for the requested format and `decoder format` for the reported output.
+Compare `submitToOutputUs` and `ingressToReleaseUs` in `video_perf` with similar screen motion
+and the same resolution. These times exclude sender processing and physical display latency.
+
 ## Install fails
 
 `INSTALL_FAILED_UPDATE_INCOMPATIBLE` means the installed app was signed with a different key (a release APK from

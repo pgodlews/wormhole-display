@@ -194,6 +194,7 @@ class MainActivity : ComponentActivity() {
             var audioEnabled by remember { mutableStateOf(WormholeServer.audioEnabled) }
             var debugOverlayEnabled by remember { mutableStateOf(WormholeServer.debugOverlayEnabled) }
             var hevcEnabled by remember { mutableStateOf(WormholeServer.hevcEnabled) }
+            var fastHardware by remember { mutableStateOf(WormholeServer.fastHardware) }
             var pinRequired by remember { mutableStateOf(WormholeServer.pinRequired) }
             var runInBackground by remember { mutableStateOf(WormholeServer.runInBackground) }
             var startOnBoot by remember { mutableStateOf(WormholeServer.startOnBoot) }
@@ -270,6 +271,11 @@ class MainActivity : ComponentActivity() {
                             },
                             debugOverlayEnabled = debugOverlayEnabled,
                             hevcEnabled = hevcEnabled,
+                            fastHardware = fastHardware,
+                            onFastHardwareChanged = {
+                                fastHardware = it
+                                WormholeServer.setFastHardware(it)
+                            },
                             onHevcEnabledChanged = { enabled ->
                                 hevcEnabled = enabled
                                 WormholeServer.setHevcEnabled(enabled)
@@ -452,6 +458,8 @@ private fun DashboardScreen(
     onAudioEnabledChanged: (Boolean) -> Unit,
     debugOverlayEnabled: Boolean,
     hevcEnabled: Boolean,
+    fastHardware: Boolean,
+    onFastHardwareChanged: (Boolean) -> Unit,
     onHevcEnabledChanged: (Boolean) -> Unit,
     onDebugOverlayEnabledChanged: (Boolean) -> Unit,
     pinRequired: Boolean,
@@ -669,50 +677,57 @@ private fun DashboardScreen(
                     HorizontalDivider(color = Color(0xFF1F3146), thickness = 0.5.dp)
                     Spacer(modifier = Modifier.height(dividerSpacing))
 
-                    // Row 2: H.265 / HEVC Video (Experimental)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .tvFocusable(
-                                shape = RoundedCornerShape(8.dp),
-                                onClick = { onHevcEnabledChanged(!hevcEnabled) }
-                            )
-                            .padding(
-                                horizontal = if (isTvOrCompact) 8.dp else 10.dp,
-                                vertical = if (isTvOrCompact) 1.dp else 6.dp
-                            ),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "H.265 video (Experimental)",
-                                fontSize = if (isTvOrCompact) 12.sp else 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xFFE2E8F0)
-                            )
-                            Text(
-                                text = "Allow compatible senders to use H.265. Reconnect after changing. H.264 remains available.",
-                                fontSize = if (isTvOrCompact) 10.sp else 12.sp,
-                                color = Color(0xFF94A3B8)
+                    @Composable
+                    fun VideoOption(title: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .tvFocusable(shape = RoundedCornerShape(8.dp), onClick = { onChange(!checked) })
+                                .padding(
+                                    horizontal = if (isTvOrCompact) 8.dp else 10.dp,
+                                    vertical = if (isTvOrCompact) 1.dp else 6.dp
+                                ),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = title,
+                                    fontSize = if (isTvOrCompact) 12.sp else 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xFFE2E8F0)
+                                )
+                                Text(
+                                    text = description,
+                                    fontSize = if (isTvOrCompact) 10.sp else 12.sp,
+                                    color = Color(0xFF94A3B8)
+                                )
+                            }
+                            Switch(
+                                checked = checked,
+                                onCheckedChange = null,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color(0xFF09121E),
+                                    checkedTrackColor = Color(0xFF7DE2CE),
+                                    uncheckedThumbColor = Color(0xFF94A3B8),
+                                    uncheckedTrackColor = Color(0xFF1B2B3E)
+                                ),
+                                modifier = if (isTvOrCompact) Modifier.scale(0.8f) else Modifier
                             )
                         }
-                        Switch(
-                            checked = hevcEnabled,
-                            onCheckedChange = null,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color(0xFF09121E),
-                                checkedTrackColor = Color(0xFF7DE2CE),
-                                uncheckedThumbColor = Color(0xFF94A3B8),
-                                uncheckedTrackColor = Color(0xFF1B2B3E)
-                            ),
-                            modifier = if (isTvOrCompact) Modifier.scale(0.8f) else Modifier
-                        )
+                        Spacer(modifier = Modifier.height(dividerSpacing))
+                        HorizontalDivider(color = Color(0xFF1F3146), thickness = 0.5.dp)
+                        Spacer(modifier = Modifier.height(dividerSpacing))
                     }
-
-                    Spacer(modifier = Modifier.height(dividerSpacing))
-                    HorizontalDivider(color = Color(0xFF1F3146), thickness = 0.5.dp)
-                    Spacer(modifier = Modifier.height(dividerSpacing))
+                    VideoOption(
+                        "H.265 video (Experimental)",
+                        "Allow compatible senders to use H.265. Reconnect after changing. H.264 remains available.",
+                        hevcEnabled, onHevcEnabledChanged
+                    )
+                    VideoOption(
+                        "Low-latency hardware decoding (Experimental)",
+                        "Request faster Qualcomm OMX decoding. May increase power use. Reconnect after changing.",
+                        fastHardware, onFastHardwareChanged
+                    )
 
                     // Row 2b: debug switch (stats overlay + diagnostic logging)
                     Row(

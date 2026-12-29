@@ -146,7 +146,20 @@ internal class StreamConfigInspector {
         private const val MAX_HEX_BYTES = 512
         private val HEX = "0123456789abcdef".toCharArray()
 
-        fun describeAvcSps(nal: ByteArray): String {
+        // The queue prepends the saved SPS to the first AVC picture. Bound parsing to
+        // the first unit even if the rest of the picture is several megabytes long.
+        fun initialAvcSize(data: ByteArray): Pair<Int, Int>? {
+            val prefix = data.copyOf(minOf(data.size, 4096))
+            val start = payloadStart(prefix, 0) ?: return null
+            if (start >= prefix.size || prefix[start].toInt() and 31 != 7) return null
+            val end = startCode(prefix, start)
+            if (end <= start) return null
+            var size: Pair<Int, Int>? = null
+            describeAvcSps(prefix.copyOfRange(start, end)) { w, h -> size = w to h }
+            return size
+        }
+
+        fun describeAvcSps(nal: ByteArray, onSize: ((Int, Int) -> Unit)? = null): String {
             val out = StringBuilder()
             try {
                 val r = BitReader(nal, 1)
@@ -198,11 +211,16 @@ internal class StreamConfigInspector {
                     val right = r.ue()
                     val top = r.ue()
                     val bottom = r.ue()
+                    if (onSize != null) require(maxOf(left, right, top, bottom) <= 4096)
                     val fieldFactor = if (frameMbsOnly) 1 else 2
                     cropX = (left + right) * if (chroma == 1 || chroma == 2) 2 else 1
                     cropY = (top + bottom) * fieldFactor * if (chroma == 1) 2 else 1
                 }
                 val height = heightUnits * 16 * (if (frameMbsOnly) 1 else 2) - cropY
+                val width = widthMbs * 16 - cropX
+                if (widthMbs in 1..256 && heightUnits in 1..256 &&
+                    width in 96..4096 && height in 96..4096 && width % 2 == 0 && height % 2 == 0 &&
+                    width * height <= 4096 * 2160 && chroma in 0..3) onSize?.invoke(width, height)
                 out.append(" size=").append(widthMbs * 16 - cropX).append('x').append(height)
                 out.append(describeVui(r, depthLuma))
             } catch (e: RuntimeException) {
