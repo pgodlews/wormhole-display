@@ -9,6 +9,9 @@ class DecoderPumpTest {
     private val first = byteArrayOf(0,0,1,7,42,0,0,1,8,42,0,0,1,5,42)
     private class FakeDecoder : DecoderPump.Decoder {
         var inputAvailable = true
+        var bufferReady = true
+        var attempts = 0
+        override fun hasInput() = bufferReady
         var outputAvailable = false
         var displayed = 0
         var closed = false
@@ -17,11 +20,31 @@ class DecoderPumpTest {
             if (outputAvailable) { if (render) displayed++; outputAvailable = false }
         }
         override fun submit(frame: VideoFrameQueue.Frame): Boolean {
+            attempts++
             if (!inputAvailable) return false
             submitted.add(frame)
             return true
         }
         override fun close() { closed = true }
+    }
+
+    @Test fun `callback starvation preserves input and drains output without retrying`() {
+        val codec = FakeDecoder().apply { bufferReady = false }
+        queue.offer(first, 0)
+        val frame = queue.peek()
+        // Create the decoder before simulating its first output callback.
+        assertFalse(pump.tick(ready = { error("no input yet") }) { codec })
+        repeat(3) {
+            codec.outputAvailable = true
+            assertFalse(pump.tick(ready = { error("clock checked without an input buffer") }) { codec })
+        }
+        assertEquals(3, codec.displayed)
+        assertEquals(0, codec.attempts)
+        codec.bufferReady = true
+        assertFalse(pump.tick(ready = { false }) { codec })
+        assertTrue(pump.tick { codec })
+        assertSame(frame, codec.submitted.single())
+        assertEquals(1, codec.attempts)
     }
 
     @Test fun `late decoded output is released without another network frame`() {
