@@ -40,6 +40,8 @@ internal class VideoDiagnostics(
     private val handoff = Samples(sampleCapacity)
     private val queueAge = Samples(sampleCapacity)
     private val inputCall = Samples(sampleCapacity)
+    private val bufferWait = Samples(sampleCapacity)
+    private var bufferWaits = 0L
     private val decode = Samples(sampleCapacity)
     private val releaseCall = Samples(sampleCapacity)
     private val ingressToRelease = Samples(sampleCapacity)
@@ -66,6 +68,11 @@ internal class VideoDiagnostics(
         handoff.add(now - ingress)
         ntpLocal = local
         ntpRemote = remote
+    }
+
+    @Synchronized fun bufferWait(duration: Long) {
+        bufferWaits++
+        bufferWait.add(duration)
     }
 
     @Synchronized fun inputAttempt(duration: Long, capacity: Int? = null) {
@@ -123,9 +130,9 @@ internal class VideoDiagnostics(
         "overflows=${queue.overflowEvents} overflowDiscarded=${queue.overflowDiscarded} " +
         "rejectedPictures=${queue.rejectedPictures} oversizedPackets=${queue.oversizedPackets} " +
         "minInputCapacity=${if (minInputCapacity == Int.MAX_VALUE) 0 else minInputCapacity} maxInputCapacity=$maxInputCapacity " +
-        "ntpLocalNs=$ntpLocal ntpRemoteNs=$ntpRemote ",
+        "bufferWaits=$bufferWaits ntpLocalNs=$ntpLocal ntpRemoteNs=$ntpRemote ",
         listOf("handoffUs" to handoff.snapshot(), "queueToSubmitUs" to queueAge.snapshot(),
-            "inputCallUs" to inputCall.snapshot(), "submitToOutputUs" to decode.snapshot(),
+            "inputCallUs" to inputCall.snapshot(), "bufferWaitUs" to bufferWait.snapshot(), "submitToOutputUs" to decode.snapshot(),
             "releaseCallUs" to releaseCall.snapshot(), "ingressToReleaseUs" to ingressToRelease.snapshot())
     )
 }

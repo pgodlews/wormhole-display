@@ -114,3 +114,15 @@ video diagnostics report were already logged and are in `wormhole.txt` too.
 GitHub, or a debug build from another machine). `adb uninstall io.github.pgodlews.wormhole` first. That resets the
 receiver's identity and the "Display over other apps" permission, so grant it again from the dashboard's *Auto-open
 on connect* row and pick the Portal again on the sender.
+
+## Video decoder callbacks
+
+Check `decoder started` for `async=true` (MediaCodec callbacks) or `async=false`
+(synchronous polling). If callback startup fails, the renderer retries with a fresh
+synchronous decoder. A decoder error during playback can require a reconnect.
+After either failure the renderer stays synchronous until it is recreated.
+
+In callback mode `video_perf` counts periods when a frame waited for an input
+buffer (`bufferWaits`) and reports their duration (`bufferWaitUs`: sample count,
+median and p95 in microseconds). These waits overlap `queueToSubmitUs`. Zero
+`inputRetries` can still mean the decoder ran out of available input buffers.

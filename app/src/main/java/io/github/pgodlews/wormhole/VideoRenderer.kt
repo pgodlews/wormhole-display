@@ -31,6 +31,9 @@ class VideoRenderer(
     private var active = false
     private var closed = false
     private var sessionHevc = false
+    @Volatile private var callbacksFailed = false
+    @Volatile private var activeCallbacks: CodecCallbacks? = null
+    private var wakePending = false
     private var session = 0L
     private var diagnostics = VideoDiagnostics(session)
     private val streamConfig = StreamConfigInspector()
@@ -58,6 +61,24 @@ class VideoRenderer(
     private var immediateReleases = 0
     private var lastSyncLog = 0L
     private val pump = worker.scheduleWithFixedDelay({ tick() }, 0, 4, TimeUnit.MILLISECONDS)
+
+    // Keep the timer for A/V deadlines, lifecycle changes and synchronous fallback.
+    // Buffer events can run sooner. Queue at most one extra tick on the same worker.
+    private fun wakeDecoder(generation: Long, inputOnly: Boolean = true) = synchronized(stateLock) {
+        if (closed || !active || surface == null || wakePending || callbacksFailed ||
+            generation != input.currentGeneration()) return@synchronized
+        val events = activeCallbacks
+        if (inputOnly && (input.peek() == null ||
+                (events?.generation == generation && !events.hasInput()))) return@synchronized
+        wakePending = true
+        worker.execute {
+            val run = synchronized(stateLock) {
+                wakePending = false
+                !closed && active && surface != null
+            }
+            if (run) tick()
+        }
+    }
 
     fun setSurface(value: Surface?) = synchronized(stateLock) {
         if (!closed && surface !== value) {
@@ -105,6 +126,7 @@ class VideoRenderer(
             sync?.onVideoArrival(ntpLocalNanos, now + WallClock.realMinusMono())
             telemetry.onFrameReceived(data.size, now)
             input.offer(data, now, ntpLocalNanos, ntpRemoteNanos, ingressNanos, codec)
+            if (!callbacksFailed) wakeDecoder(input.currentGeneration())
             // Includes JNI allocation/copy, listener dispatch and queue bookkeeping;
             // excludes the few JNI cleanup instructions after Kotlin returns.
             diagnostics.received(data.size, ingressNanos, ntpLocalNanos, ntpRemoteNanos, System.nanoTime())
@@ -149,11 +171,13 @@ class VideoRenderer(
         val target = snapshot.surface ?: return
         if (!snapshot.active || !target.isValid) return
         try {
-            decoderPump.tick(generation, ready = ::dueForDecode) {
+            val submitted = decoderPump.tick(generation, ready = ::dueForDecode) {
                 if (now >= nextCreateAttempt) createDecoder(target, snapshot.diagnostics) else null
             }
+            if (submitted && !callbacksFailed) wakeDecoder(generation)
             if (input.stalled(now, STALL_TIMEOUT_NANOS)) requestReconnect(snapshot.session)
         } catch (e: Exception) {
+            if (activeCallbacks != null) callbacksFailed = true
             Log.w(TAG, "decoder failed; reconnect required: ${e.message}")
             decoderPump.close()
             requestReconnect(snapshot.session)
@@ -211,29 +235,53 @@ class VideoRenderer(
 
     private fun createDecoder(target: Surface, measurements: VideoDiagnostics): DecoderPump.Decoder? {
         var candidate: MediaCodec? = null
+        var callbacks: CodecCallbacks? = null
         return try {
-            val frameCodec = input.peek()?.codec ?: return null
+            val first = input.peek() ?: return null
+            val frameCodec = first.codec
+            val generation = first.generation
             val support = if (frameCodec == VideoCodec.HEVC) checkNotNull(hevcDecoder) { "HEVC was not enabled" } else null
-            candidate = if (support != null) MediaCodec.createByCodecName(support.name)
-                        else MediaCodec.createDecoderByType(frameCodec.mime)
-            val format = MediaFormat.createVideoFormat(frameCodec.mime, support?.width ?: 1920, support?.height ?: 1080)
-            candidate.configure(format, target, null, 0)
-            candidate.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT)
-            candidate.start()
+            fun format() = MediaFormat.createVideoFormat(frameCodec.mime, support?.width ?: 1920, support?.height ?: 1080)
+            fun start(async: Boolean): MediaCodec {
+                val codec = if (support != null) MediaCodec.createByCodecName(support.name)
+                            else MediaCodec.createDecoderByType(frameCodec.mime)
+                try {
+                    if (async) {
+                        callbacks = CodecCallbacks(generation) { wakeDecoder(generation, it) }
+                        callbacks!!.attach(codec)
+                    }
+                    codec.configure(format(), target, null, 0)
+                    codec.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT)
+                    codec.start()
+                    return codec
+                } catch (e: Exception) {
+                    callbacks?.close()
+                    callbacks = null
+                    runCatching { codec.release() }
+                    throw e
+                }
+            }
+            candidate = startVideoCodec(!callbacksFailed, {
+                callbacksFailed = true
+                Log.w(TAG, "Callback startup failed; retrying synchronous decoding", it)
+            }, ::start)
             createFailures = 0
             nextCreateAttempt = 0L
             val hardware = if (Build.VERSION.SDK_INT >= 29) runCatching { candidate.codecInfo.isHardwareAccelerated.toString() }.getOrDefault("unknown") else "unknown(api28)"
             val software = if (Build.VERSION.SDK_INT >= 29) runCatching { candidate.codecInfo.isSoftwareOnly.toString() }.getOrDefault("unknown") else "unknown(api28)"
-            Log.i(TAG, "decoder started: ${candidate.name} hardware=$hardware software=$software configured=$format")
+            val events = callbacks
+            Log.i(TAG, "decoder started: ${candidate.name} hardware=$hardware software=$software async=${events != null} configured=${format()}")
             telemetry.onCodecStarted(candidate.name)
             val started = candidate
+            activeCallbacks = events
             object : DecoderPump.Decoder {
-                override fun drain(render: Boolean) = drainOutput(started, render, measurements)
+                override fun drain(render: Boolean) = drainOutput(started, render, measurements, events)
+                override fun hasInput() = events?.hasInput() ?: true
                 override fun submit(frame: VideoFrameQueue.Frame): Boolean {
                     Trace.beginSection("Wormhole video input")
                     try {
                         val before = System.nanoTime()
-                        val index = started.dequeueInputBuffer(0)
+                        val index = events?.inputIndex(frame.receivedNanos, measurements) ?: started.dequeueInputBuffer(0)
                         if (index < 0) {
                             measurements.inputAttempt(System.nanoTime() - before)
                             return false
@@ -252,6 +300,8 @@ class VideoRenderer(
                     } finally { Trace.endSection() }
                 }
                 override fun close() {
+                    activeCallbacks = null
+                    events?.close()
                     runCatching { started.stop() }
                     runCatching { started.release() }
                     renderTimes.clear()
@@ -259,6 +309,7 @@ class VideoRenderer(
                 }
             }
         } catch (e: Exception) {
+            callbacks?.close()
             runCatching { candidate?.release() }
             val delayMs = minOf(100L shl createFailures.coerceAtMost(6), 5_000L)
             createFailures++
@@ -268,10 +319,10 @@ class VideoRenderer(
         }
     }
 
-    private fun drainOutput(decoder: MediaCodec, render: Boolean, measurements: VideoDiagnostics) {
+    private fun drainOutput(decoder: MediaCodec, render: Boolean, measurements: VideoDiagnostics, events: CodecCallbacks?) {
         // Bound a pass so lifecycle work and input cannot be starved by continuous output.
         repeat(32) {
-            val index = decoder.dequeueOutputBuffer(info, 0)
+            val index = events?.outputIndex(info) ?: decoder.dequeueOutputBuffer(info, 0)
             when {
                 index >= 0 -> {
                     val available = System.nanoTime()
@@ -289,7 +340,7 @@ class VideoRenderer(
                     if (render) telemetry.onFrameRendered(releasedAt)
                 }
                 index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                    val format = decoder.outputFormat
+                    val format = events?.format ?: decoder.outputFormat
                     Log.i(TAG, "decoder format: $format")
                     if (diagnosticsEnabled) runCatching {
                         Log.i(TAG, "${StreamConfigInspector.PREFIX} decoder-output " +

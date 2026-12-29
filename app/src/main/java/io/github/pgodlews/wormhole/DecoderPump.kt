@@ -4,6 +4,7 @@ package io.github.pgodlews.wormhole
 internal class DecoderPump(private val input: VideoFrameQueue) {
     interface Decoder {
         fun drain(render: Boolean)
+        fun hasInput(): Boolean = true
         /** false means input pressure: caller keeps the access unit and retries. */
         fun submit(frame: VideoFrameQueue.Frame): Boolean
         fun close()
@@ -25,8 +26,8 @@ internal class DecoderPump(private val input: VideoFrameQueue) {
         if (frame.generation != current) return false
         val target = decoder ?: create()?.also { decoder = it } ?: return false
         if (input.currentGeneration() != current) { close(); return false }
-        if (!ready(frame)) return false
-        if (!target.submit(frame)) return false
+        if (!target.hasInput() || !ready(frame)) return false
+        if (input.currentGeneration() != current || !target.submit(frame)) return false
         input.consumed(frame)
         target.drain(input.currentGeneration() == current)
         return true
