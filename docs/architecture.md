@@ -164,6 +164,14 @@ stateDiagram-v2
     Idle --> [*]: stopServer()
 ```
 
+## Renderer scheduling
+
+The receiver can stay discoverable with both periodic renderer tasks stopped. Audio ticks every 5 ms
+only during an enabled session, including quiet periods when the track needs silence for lip sync.
+Video ticks every 4 ms while a session has a surface and frames are arriving or queued. After 500 ms
+without either, it checks every 50 ms for delayed output and stalls. New input restores the fast
+schedule immediately, without waiting for a resume signal or discarding decoder reference frames.
+
 ## Audio path
 
 Mirroring and iOS audio-only send AAC-ELD (`ct` 8), which the Kotlin renderer decodes.

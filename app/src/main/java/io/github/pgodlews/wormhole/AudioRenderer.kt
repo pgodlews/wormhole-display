@@ -11,7 +11,6 @@ import android.util.Log
 import java.nio.ByteBuffer
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import kotlin.math.pow
 
 /**
@@ -67,7 +66,7 @@ class AudioRenderer(private val telemetry: StreamTelemetry? = null, private val 
     /** A decoded-ALAC packet was seen: this session is paced by [pcmDue], without keep-alive silence. */
     @Volatile private var sawPcm = false
 
-    private val pump = worker.scheduleWithFixedDelay({ tick() }, 0, 5, TimeUnit.MILLISECONDS)
+    private val pump = RendererTicker(worker, ::tick)
 
     data class AudioPacket(val data: ByteArray, val ntpTimestamp: Long, val ct: Int)
 
@@ -87,9 +86,10 @@ class AudioRenderer(private val telemetry: StreamTelemetry? = null, private val 
                 telemetry?.onAudioStateChanged(enabled = value, active = active)
                 if (active && !closed) {
                     if (value) {
-                        worker.execute { setupSession() }
+                        startPlayback()
                     } else {
                         frameQueue.clear()
+                        pump.stop()
                         worker.execute { teardownSession() }
                     }
                 }
@@ -115,9 +115,13 @@ class AudioRenderer(private val telemetry: StreamTelemetry? = null, private val 
         sawPcm = false
         sync?.resetAudio()
         telemetry?.onAudioStateChanged(enabled = audioEnabled, active = true)
-        if (audioEnabled) {
-            worker.execute { setupSession() }
-        }
+        if (audioEnabled) startPlayback()
+    }
+
+    // Caller holds stateLock. Keep ticking during silence to maintain the AAC playback clock.
+    private fun startPlayback() {
+        worker.execute { setupSession() }
+        pump.start(5)
     }
 
     fun endSession() = synchronized(stateLock) {
@@ -127,6 +131,7 @@ class AudioRenderer(private val telemetry: StreamTelemetry? = null, private val 
         loggedFrames = 0
         frameQueue.clear()
         telemetry?.onAudioStateChanged(enabled = audioEnabled, active = false)
+        pump.stop()
         worker.execute { teardownSession() }
     }
 
@@ -183,7 +188,7 @@ class AudioRenderer(private val telemetry: StreamTelemetry? = null, private val 
             closed = true
             active = false
             frameQueue.clear()
-            pump.cancel(false)
+            pump.stop()
             worker.execute {
                 teardownSession()
                 releaseAudioTrack()
@@ -303,7 +308,7 @@ class AudioRenderer(private val telemetry: StreamTelemetry? = null, private val 
     }
 
     private fun tick() {
-        val isActive = synchronized(stateLock) { active && !closed }
+        val isActive = synchronized(stateLock) { active && audioEnabled && !closed }
         if (!isActive) return
         val currentTrack = audioTrack ?: return
 

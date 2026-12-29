@@ -7,7 +7,6 @@ import android.os.Trace
 import android.util.Log
 import android.view.Surface
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 /** All codec operations belong to one worker. Network callbacks only enqueue owned bytes. */
 class VideoRenderer(
@@ -57,13 +56,26 @@ class VideoRenderer(
     private var lateReleases = 0
     private var immediateReleases = 0
     private var lastSyncLog = 0L
-    private val pump = worker.scheduleWithFixedDelay({ tick() }, 0, 4, TimeUnit.MILLISECONDS)
+    private val pump = RendererTicker(worker, ::tick)
+    private val cadence = VideoCadence()
+
+    // Caller holds stateLock and has reset input. A tick already in flight may see a new
+    // session before this cleanup runs; don't close a decoder it created for that session.
+    private fun stopVideo() {
+        pump.stop()
+        worker.execute {
+            if (codecGeneration != input.currentGeneration()) decoderPump.close()
+        }
+    }
 
     fun setSurface(value: Surface?) = synchronized(stateLock) {
         if (!closed && surface !== value) {
             // Keep input received before the first surface; it can contain the only startup IDR.
             if (surface != null) input.reset(clearConfig = false)
             surface = value
+            if (value == null) {
+                stopVideo()
+            } else if (active) pump.start(cadence.active(System.nanoTime()))
         }
     }
 
@@ -78,6 +90,7 @@ class VideoRenderer(
             streamConfig.reset()
             telemetry.reset()
             sync?.resetVideo()
+            if (surface != null) pump.start(cadence.active(System.nanoTime()))
         }
     }
 
@@ -87,6 +100,7 @@ class VideoRenderer(
         active = false
         input.reset()
         telemetry.reset()
+        stopVideo()
         worker.execute {
             lastWidth = 0
             lastHeight = 0
@@ -105,6 +119,7 @@ class VideoRenderer(
             sync?.onVideoArrival(ntpLocalNanos, now + WallClock.realMinusMono())
             telemetry.onFrameReceived(data.size, now)
             input.offer(data, now, ntpLocalNanos, ntpRemoteNanos, ingressNanos, codec)
+            if (surface != null) pump.start(cadence.active(now))
             // Includes JNI allocation/copy, listener dispatch and queue bookkeeping;
             // excludes the few JNI cleanup instructions after Kotlin returns.
             diagnostics.received(data.size, ingressNanos, ntpLocalNanos, ntpRemoteNanos, System.nanoTime())
@@ -117,7 +132,7 @@ class VideoRenderer(
             closed = true
             active = false
             input.reset()
-            pump.cancel(false)
+            pump.stop()
             worker.execute { decoderPump.close() }
             worker.shutdown()
         }
@@ -126,7 +141,12 @@ class VideoRenderer(
     private data class Snapshot(val surface: Surface?, val active: Boolean, val session: Long, val generation: Long, val diagnostics: VideoDiagnostics)
 
     private fun tick() {
-        val snapshot = synchronized(stateLock) { Snapshot(surface, active && !closed, session, input.currentGeneration(), diagnostics) }
+        val snapshot = synchronized(stateLock) {
+            if (active && !closed && surface != null) {
+                pump.start(cadence.periodMs(System.nanoTime(), input.peek() != null))
+            }
+            Snapshot(surface, active && !closed, session, input.currentGeneration(), diagnostics)
+        }
         val generation = snapshot.generation
         if (codecGeneration != generation || !snapshot.active || snapshot.surface == null) {
             decoderPump.close()
@@ -191,6 +211,7 @@ class VideoRenderer(
                 logDiagnostics("reconnect")
                 active = false
                 input.reset()
+                stopVideo()
                 true
             } else false
         }
